@@ -14,7 +14,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Default to false unless explicitly passed as 'signup'
     const isSignUp = type === 'signup'
 
     console.log(`[v0] Sending OTP (${type || 'signin'}) to email:`, email)
@@ -26,14 +25,13 @@ export async function POST(request: NextRequest) {
     const { data, error } = await supabase.auth.signInWithOtp({
       email,
       options: {
-        shouldCreateUser: isSignUp, // Enforces that sign-in requires an existing user account
+        shouldCreateUser: true, // Always allows new users to sign up via OTP
       },
     })
 
     if (error) {
       console.error('[v0] Supabase signInWithOtp error:', error)
-      
-      // Friendly message when an unregistered email attempts to sign in
+
       const errorMessage =
         !isSignUp && error.message.toLowerCase().includes('sign up')
           ? 'Account not found. Please sign up first.'
