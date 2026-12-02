@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowLeft, Mail, Send, CheckCircle2 } from 'lucide-react'
 
 const SUPPORT_EMAIL = 'Payflexcompany@gmail.com'
-const TELEGRAM_HANDLE = 'Payflexsupport'
+const TELEGRAM_HANDLE = 'Payflexsupport1'
 
 export default function SupportPage() {
   const router = useRouter()
