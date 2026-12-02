@@ -32,9 +32,9 @@ export default function BuyPayFlexCodePage() {
 
   // Updated Renmoney MFB Details
   const MANUAL_BANK = {
-    bankName: 'Carbon MFB',
-    accountNumber: '9196557716',
-    accountName: 'OLAMIDE OWOSO',
+    bankName: 'KongaPay Technologies',
+    accountNumber: '1011158175',
+    accountName: 'ADEOLA ADEDOYIN',
     PayFlexCodeRate: '₦10,500 for the PayFlex Code',
   }
 
