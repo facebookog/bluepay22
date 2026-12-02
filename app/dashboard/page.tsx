@@ -29,7 +29,6 @@ export default function DashboardPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   useEffect(() => {
-    // Basic dashboard initialization check
     const checkUser = async () => {
       setLoading(false)
     }
@@ -121,4 +120,22 @@ export default function DashboardPage() {
           </div>
 
           <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 hover:border-slate-700 transition-all cursor-pointer">
-            <div className="bg-purple-500
+            <div className="bg-purple-500/10 text-purple-400 w-10 h-10 rounded-xl flex items-center justify-center mb-4">
+              <CreditCard className="w-5 h-5" />
+            </div>
+            <h3 className="font-semibold text-slate-200">Virtual Cards</h3>
+            <p className="text-sm text-slate-400 mt-1">Create online dollar cards</p>
+          </div>
+
+          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 hover:border-slate-700 transition-all cursor-pointer">
+            <div className="bg-amber-500/10 text-amber-400 w-10 h-10 rounded-xl flex items-center justify-center mb-4">
+              <History className="w-5 h-5" />
+            </div>
+            <h3 className="font-semibold text-slate-200">History</h3>
+            <p className="text-sm text-slate-400 mt-1">View past transactions</p>
+          </div>
+        </div>
+      </main>
+    </div>
+  )
+}
