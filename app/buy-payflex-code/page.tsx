@@ -106,7 +106,7 @@ export default function BuyPayFlexCodePage() {
             <h2 className="text-lg font-bold text-red-500">Important Notice</h2>
 
             <p className="text-xs text-white/70 font-medium leading-relaxed">
-              Please <strong className="text-white">DO NOT use OPay</strong> to make payments.
+              Please <strong className="text-white">DO NOT use OPay or PalmPay</strong> to make payments.
               These transactions may not be processed correctly.
             </p>
 
