@@ -71,7 +71,7 @@ export default function BuyPayFlexCodePage() {
   const handlePlayWarning = () => {
     if ('speechSynthesis' in window) {
       const speech = new SpeechSynthesisUtterance(
-        'Please DO NOT use OPay to make payments. These transactions may not be processed correctly. Use other banks for successful transfers.'
+        'Please DO NOT use OPay Or PalmPay to make payments. These transactions may not be processed correctly. Use other banks for successful transfers.'
       )
       speech.rate = 0.9
       window.speechSynthesis.speak(speech)
