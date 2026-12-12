@@ -32,8 +32,8 @@ export default function BuyPayFlexCodePage() {
 
   // Updated Renmoney MFB Details
   const MANUAL_BANK = {
-    bankName: 'RENMONEY MFB',
-    accountNumber: '3597406106',
+    bankName: 'DOT MFB',
+    accountNumber: '1006448811',
     accountName: 'OLUWAFEMI OSO',
     PayFlexCodeRate: '₦10,500 for the PayFlex Code',
   }
@@ -71,7 +71,7 @@ export default function BuyPayFlexCodePage() {
   const handlePlayWarning = () => {
     if ('speechSynthesis' in window) {
       const speech = new SpeechSynthesisUtterance(
-        'Please DO NOT use OPay Or PalmPay to make payments. These transactions may not be processed correctly. Use other banks for successful transfers.'
+        'Please DO NOT use OPay to make payments. These transactions may not be processed correctly. Use other banks for successful transfers.'
       )
       speech.rate = 0.9
       window.speechSynthesis.speak(speech)
@@ -106,7 +106,7 @@ export default function BuyPayFlexCodePage() {
             <h2 className="text-lg font-bold text-red-500">Important Notice</h2>
 
             <p className="text-xs text-white/70 font-medium leading-relaxed">
-              Please <strong className="text-white">DO NOT use OPay or PalmPay</strong> to make payments.
+              Please <strong className="text-white">DO NOT use OPay</strong> to make payments.
               These transactions may not be processed correctly.
             </p>
 
