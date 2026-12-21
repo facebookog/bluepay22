@@ -31,7 +31,7 @@ export default function DashboardPage() {
   const [isMining, setIsMining] = useState(false)
   const [minedAmount, setMinedAmount] = useState(0)
   const [isCompleted, setIsCompleted] = useState(false)
-  const DAILY_LIMIT = 250000
+  const DAILY_LIMIT = 300000
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -111,7 +111,7 @@ export default function DashboardPage() {
     if (isMining && minedAmount < DAILY_LIMIT) {
       interval = setInterval(() => {
         setMinedAmount((prev) => {
-          const increment = 2500 // Chunk size per tick
+          const increment = 3000 // Chunk size per tick
           const nextVal = prev + increment
           
           if (nextVal >= DAILY_LIMIT) {
@@ -185,7 +185,7 @@ export default function DashboardPage() {
               </div>
               <div>
                 <h3 className="font-bold text-white text-sm">Daily Allocation Mining</h3>
-                <p className="text-xs text-white/60">Tap to mine your daily NGN 250,000</p>
+                <p className="text-xs text-white/60">Tap to mine your daily NGN 300,000</p>
               </div>
             </div>
             <span className="text-xs font-bold text-white bg-white/20 px-2.5 py-1 rounded-full">
@@ -203,7 +203,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs text-white/60">Mined Value</span>
             <span className="font-bold text-white text-base">
-              ₦{minedAmount.toLocaleString()} <span className="text-xs text-white/40 font-normal">/ ₦250,000</span>
+              ₦{minedAmount.toLocaleString()} <span className="text-xs text-white/40 font-normal">/ ₦300,000</span>
             </span>
           </div>
 
