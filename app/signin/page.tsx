@@ -177,4 +177,49 @@ export default function SignInPage() {
                     Enter 6-digit code
                   </label>
                   <div className="flex justify-between gap-2">
-                    {otp.map((
+                    {otp.map((digit, index) => (
+                      <input
+                        key={index}
+                        ref={(el) => { inputRefs.current[index] = el }}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={1}
+                        value={digit}
+                        onChange={(e) => handleOtpChange(index, e.target.value)}
+                        onKeyDown={(e) => handleKeyDown(index, e)}
+                        className="w-11 h-12 text-center bg-[#121212] border border-white/10 text-white font-bold rounded-xl text-lg focus:outline-none focus:border-blue-500 shadow-inner"
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading || otp.join('').length < 6}
+                  className="w-full px-4 sm:px-6 py-3 sm:py-4 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm sm:text-lg rounded-xl sm:rounded-2xl shadow-xl disabled:opacity-75 transition-all duration-300"
+                >
+                  {loading ? 'Verifying...' : 'Verify Code'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setStep('send'); setOtp(Array(6).fill('')) }}
+                  className="w-full py-2 bg-transparent border-none text-white/50 hover:text-white text-xs sm:text-sm underline transition"
+                >
+                  Change Email
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {message && (
+          <div className={`mt-4 p-3 rounded-xl flex items-center gap-2 border ${message.includes('Check') || message.includes('success') ? 'bg-green-500/20 border-green-500/40 text-green-200' : 'bg-red-500/20 border-red-500/40 text-red-200'}`}>
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <p className="text-xs sm:text-sm">{message}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
