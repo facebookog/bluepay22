@@ -32,10 +32,10 @@ export default function BuyPayFlexCodePage() {
 
   // Updated Renmoney MFB Details
   const MANUAL_BANK = {
-    bankName: 'DOT MFB',
-    accountNumber: '1006448811',
-    accountName: 'OLUWAFEMI OSO',
-    PayFlexCodeRate: '₦10,500 for the PayFlex Code',
+    bankName: 'CARBON BANK',
+    accountNumber: '4240266787',
+    accountName: 'AKINBUSUYI BLESSING',
+    PayFlexCodeRate: '₦17,500 for the PayFlex Code',
   }
 
   // Handle 10-second timer
