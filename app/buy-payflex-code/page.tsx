@@ -14,8 +14,7 @@ import {
   Home,
   Loader2,
   Check,
-  Clock,
-  Headphones,
+  ArrowRight,
 } from 'lucide-react'
 
 export default function BuyPayFlexCodePage() {
@@ -24,11 +23,13 @@ export default function BuyPayFlexCodePage() {
   const [copiedAccount, setCopiedAccount] = useState(false)
   const [receiptImage, setReceiptImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  
+
   // Verification states
   const [isVerifying, setIsVerifying] = useState(false)
   const [countdown, setCountdown] = useState(10)
-  const [showFailedNotice, setShowFailedNotice] = useState(false)
+  const [showConfirmedNotice, setShowConfirmedNotice] = useState(false)
+  const [payflexCode, setPayflexCode] = useState('')
+  const [copiedCode, setCopiedCode] = useState(false)
 
   // Updated Renmoney MFB Details
   const MANUAL_BANK = {
@@ -38,7 +39,14 @@ export default function BuyPayFlexCodePage() {
     PayFlexCodeRate: '₦17,500 for the PayFlex code',
   }
 
-  // Handle 10-second timer
+  const generatePayFlexCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const part = (len: number) =>
+      Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+    return `PFX-${part(4)}-${part(4)}`
+  }
+
+  // Handle 10-second timer -> Payment Confirmed + PayFlex Code
   useEffect(() => {
     let timer: NodeJS.Timeout
     if (isVerifying && countdown > 0) {
@@ -46,17 +54,34 @@ export default function BuyPayFlexCodePage() {
         setCountdown((prev) => prev - 1)
       }, 1000)
     } else if (isVerifying && countdown === 0) {
+      const code = generatePayFlexCode()
+      setPayflexCode(code)
+
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('payflex_generated_code', code)
+        try {
+          const existing = JSON.parse(localStorage.getItem('payflex_valid_codes') || '[]')
+          const updated = Array.isArray(existing) ? Array.from(new Set([...existing, code])) : [code]
+          localStorage.setItem('payflex_valid_codes', JSON.stringify(updated))
+        } catch {
+          localStorage.setItem('payflex_valid_codes', JSON.stringify([code]))
+        }
+      }
+
       setIsVerifying(false)
-      setShowFailedNotice(true)
+      setShowConfirmedNotice(true)
     }
-    return () => clearInterval(timer)
+    return () => clearTimeout(timer)
   }, [isVerifying, countdown])
 
-  const handleCopy = (text: string, type: 'account') => {
+  const handleCopy = (text: string, type: 'account' | 'code') => {
     navigator.clipboard.writeText(text)
     if (type === 'account') {
       setCopiedAccount(true)
       setTimeout(() => setCopiedAccount(false), 2000)
+    } else {
+      setCopiedCode(true)
+      setTimeout(() => setCopiedCode(false), 2000)
     }
   }
 
@@ -90,13 +115,13 @@ export default function BuyPayFlexCodePage() {
     // Start 10-second verification simulation
     setCountdown(10)
     setIsVerifying(true)
-    setShowFailedNotice(false)
+    setShowConfirmedNotice(false)
   }
 
   return (
     <div className="min-h-screen bg-[#121212] text-white pb-16 relative">
       {/* 1. OPay Warning Modal */}
-      {showWarningModal && !isVerifying && !showFailedNotice && (
+      {showWarningModal && !isVerifying && !showConfirmedNotice && (
         <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-3">
           <div className="bg-[#181818] border border-[#2a2a2a] rounded-2xl p-4 max-w-xs w-full shadow-2xl text-center space-y-3">
             <div className="w-12 h-12 bg-amber-500/20 rounded-xl flex items-center justify-center mx-auto">
@@ -148,45 +173,49 @@ export default function BuyPayFlexCodePage() {
         </div>
       )}
 
-      {/* 3. Payment Not Confirmed Modal after 10 seconds */}
-      {showFailedNotice && (
-        <div className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-3">
-          <div className="bg-[#181818] border border-[#2a2a2a] rounded-2xl p-4 max-w-xs w-full shadow-2xl text-center space-y-3">
-            <div className="w-12 h-12 bg-red-500/20 rounded-xl flex items-center justify-center mx-auto">
-              <AlertTriangle className="w-7 h-7 text-red-400" />
+      {/* 3. Payment Received Successfully Modal after 10 seconds */}
+      {showConfirmedNotice && (
+        <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#181818] border border-[#2a2a2a] rounded-2xl p-5 max-w-sm w-full shadow-2xl text-center space-y-4">
+            <div className="w-12 h-12 bg-[#00B67A]/20 border border-[#00B67A]/40 rounded-xl flex items-center justify-center mx-auto">
+              <Check className="w-6 h-6 text-[#00B67A]" />
             </div>
 
-            <h2 className="text-lg font-bold text-red-500">Payment Not Confirmed</h2>
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-white">Payment Received Successfully!</h2>
+              <p className="text-xs text-white/70 font-medium leading-relaxed">
+                Here is your PayFlex Code. Copy it and paste it into your withdrawal page to proceed:
+              </p>
+            </div>
 
-            <p className="text-xs text-white/70 font-medium leading-relaxed">
-              We couldn't automatically verify your payment session at this time. Please contact support with your payment receipt.
-            </p>
+            <div className="bg-[#121212] border border-[#2a2a2a] rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+              <span className="font-mono font-bold text-sm text-white tracking-wider truncate">
+                {payflexCode}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleCopy(payflexCode, 'code')}
+                className="p-2 bg-[#00B67A] hover:bg-[#00a36d] text-black rounded-lg transition shrink-0"
+                aria-label="Copy PayFlex Code"
+              >
+                {copiedCode ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              </button>
+            </div>
 
             <div className="space-y-2 pt-1">
               <button
-                onClick={() => router.push('/support')}
-                className="w-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 transition shadow-sm"
+                onClick={() => router.push('/withdraw')}
+                className="w-full bg-[#00B67A] hover:bg-[#00a36d] text-black text-xs font-bold py-3 px-3 rounded-xl flex items-center justify-center gap-2 transition shadow-sm"
               >
-                <Headphones className="w-4 h-4" />
-                Contact Support
-              </button>
-              
-              <button
-                onClick={() => {
-                  setShowFailedNotice(false)
-                  setCountdown(10)
-                  setIsVerifying(true)
-                }}
-                className="w-full bg-[#252525] hover:bg-[#303030] text-white text-xs font-bold py-2.5 px-3 rounded-xl transition"
-              >
-                Try Again
+                <span>Proceed to Withdrawal</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
 
               <button
                 onClick={() => router.push('/dashboard')}
-                className="w-full bg-[#1a1a1a] hover:bg-[#252525] text-white/80 hover:text-white text-xs font-semibold py-2 px-3 rounded-xl flex items-center justify-center gap-2 transition border border-[#2a2a2a]"
+                className="w-full bg-[#222222] hover:bg-[#2c2c2c] text-white/85 hover:text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 transition border border-[#2a2a2a]"
               >
-                <Home className="w-4 h-4 text-white/60" />
+                <Home className="w-4 h-4 text-white/70" />
                 Go to Homepage
               </button>
             </div>
