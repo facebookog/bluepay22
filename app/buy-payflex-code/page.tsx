@@ -210,4 +210,5 @@ export default function BuyPayFlexCodePage() {
       {/* Header */}
       <header className="sticky top-0 z-50 bg-[#181818] border-b border-[#2a2a2a] py-2.5 px-3">
         <div className="flex items-center justify-between">
-          <button onClick={() => router.back()} className="p-1 text-white/
+        <button onClick={() => router.back()} className="p-1 text-white/80 hover:text-white">
+
