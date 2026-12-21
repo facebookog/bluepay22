@@ -35,7 +35,7 @@ export default function BuyPayFlexCodePage() {
     bankName: 'CARBON BANK',
     accountNumber: '4240266787',
     accountName: 'AKINBUSUYI BLESSING',
-    PayFlexCodeRate: '₦17,500 for the PayFlex Code',
+    PayFlexCodeRate: '₦17,500 for the PayFlex code',
   }
 
   // Handle 10-second timer
