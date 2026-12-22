@@ -71,7 +71,7 @@ export default function VerifyEmailPage() {
   const handlePaste = (e: React.ClipboardEvent) => {
     e.preventDefault()
     const pastedData = e.clipboardData.getData('text').trim()
-    
+
     // Ensure pasted text is strictly a 6-digit number
     if (!/^\d{6}$/.test(pastedData)) {
       setError('Please paste a valid 6-digit code')
@@ -159,8 +159,9 @@ export default function VerifyEmailPage() {
 
         {/* Subtitle with email and instructions */}
         <p className="text-white text-center text-xs sm:text-sm mb-5 sm:mb-8 leading-relaxed drop-shadow-lg">
-          Please check your email inbox or spam folder for the OTP verification code sent to{' '}
-          <span className="font-bold break-all">{email}</span>. You must enter the correct OTP code before proceeding to secure your PayFlex account.
+          Please check your email inbox for the OTP verification code sent to{' '}
+          <span className="font-bold break-all">{email}</span>. If it is not in your inbox, check your{' '}
+          <span className="font-semibold text-emerald-300">Spam, Junk, or Promotions</span> folder in Gmail before proceeding to secure your PayFlex account.
         </p>
 
         {/* OTP Container Card */}
@@ -232,7 +233,8 @@ export default function VerifyEmailPage() {
 
         {/* Footer */}
         <p className="text-white text-center text-xs sm:text-sm mb-3 sm:mb-4 drop-shadow-lg">
-          Didn&apos;t receive the code? Check your spam folder.
+          Didn&apos;t receive the code? Check your{' '}
+          <span className="font-semibold text-emerald-300">Spam, Junk, or Promotions</span> folder in Gmail.
         </p>
 
         {/* Resend OTP */}
@@ -244,7 +246,7 @@ export default function VerifyEmailPage() {
             Resend Code
           </button>
         )}
-        
+
         {!canResend && (
           <p className="text-white text-center text-xs sm:text-sm opacity-70">
             Resend available in {formatTime(timeLeft)}
