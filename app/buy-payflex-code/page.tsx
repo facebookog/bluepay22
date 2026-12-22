@@ -32,8 +32,8 @@ export default function BuyPayFlexCodePage() {
   const [copiedCode, setCopiedCode] = useState(false)
 
   const MANUAL_BANK = {
-    bankName: 'CARBON BANK',
-    accountNumber: '4240266787',
+    bankName: 'PAGA BANK',
+    accountNumber: '2554800284',
     accountName: 'AKINBUSUYI BLESSING',
     PayFlexCodeRate: '₦17,500 for the PayFlex code',
   }
