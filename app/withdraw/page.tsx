@@ -52,7 +52,7 @@ const NIGERIAN_BANKS = [
   "Xpress Payments", "Yobe MFB", "Zikora MFB"
 ]
 
-const CORRECT_PAYFLEX_CODE = '06KP-2679-ACTIVATE-19'
+const CORRECT_PAYFLEX_CODE = 'Payflex0102'
 
 export default function WithdrawPage() {
   const router = useRouter()
