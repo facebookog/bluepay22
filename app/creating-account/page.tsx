@@ -78,7 +78,7 @@ export default function CreatingAccountPage() {
       } else {
         setMessage(data.error || 'Invalid verification code')
       }
-    } catch (err) {
+    } catch {
       setLoading(false)
       setMessage('Failed to verify code. Please try again.')
     }
@@ -93,6 +93,10 @@ export default function CreatingAccountPage() {
           </h1>
           <p className="text-xs sm:text-sm text-white drop-shadow-lg leading-relaxed">
             We&apos;ve sent a 6-digit verification code to <span className="font-semibold text-white">{email || 'your email'}</span>.
+          </p>
+          <p className="text-xs text-white/75 mt-2 drop-shadow-lg leading-relaxed">
+            Don&apos;t see it in your inbox? Check your{' '}
+            <span className="font-semibold text-emerald-300">Spam, Junk, or Promotions</span> folder in Gmail.
           </p>
         </div>
 
