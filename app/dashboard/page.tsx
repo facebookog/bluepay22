@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Bell,
@@ -29,7 +29,7 @@ export default function DashboardPage() {
   const [showBalance, setShowBalance] = useState<boolean>(true)
   const [fullName, setFullName] = useState<string>('User')
   const [mustWithdraw, setMustWithdraw] = useState<boolean>(false)
-  const [accessToken, setAccessToken] = useState<string | null>(null)
+  const [, setAccessToken] = useState<string | null>(null)
 
   // Mining States
   const [isMining, setIsMining] = useState(false)
@@ -37,13 +37,104 @@ export default function DashboardPage() {
   const [isCompleted, setIsCompleted] = useState(false)
   const DAILY_LIMIT = 300000
 
+  const supabaseRef = useRef<ReturnType<typeof createClient> | null>(null)
+  if (!supabaseRef.current && typeof window !== 'undefined') {
+    supabaseRef.current = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    )
+  }
+
   const syncBufferRef = useRef(0)
   const isSyncingRef = useRef(false)
   const accessTokenRef = useRef<string | null>(null)
+  const minedAmountRef = useRef(0)
+  const balanceRef = useRef(0)
 
   useEffect(() => {
-    accessTokenRef.current = accessToken
-  }, [accessToken])
+    minedAmountRef.current = minedAmount
+  }, [minedAmount])
+
+  useEffect(() => {
+    balanceRef.current = balance
+  }, [balance])
+
+  const syncMiningChunk = useCallback(async (increment: number) => {
+    let token = accessTokenRef.current
+    if (!token && supabaseRef.current) {
+      const { data } = await supabaseRef.current.auth.getSession()
+      token = data.session?.access_token ?? null
+      if (token) {
+        setAccessToken(token)
+        accessTokenRef.current = token
+      }
+    }
+
+    if (!token || isSyncingRef.current || increment <= 0) {
+      if (increment > 0) syncBufferRef.current += increment
+      return
+    }
+
+    isSyncingRef.current = true
+    try {
+      let res = await fetch('/api/mining/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ increment }),
+      })
+
+      if (res.status === 401 && supabaseRef.current) {
+        const { data } = await supabaseRef.current.auth.refreshSession()
+        const refreshed = data.session?.access_token
+        if (refreshed) {
+          setAccessToken(refreshed)
+          accessTokenRef.current = refreshed
+          res = await fetch('/api/mining/sync', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${refreshed}`,
+            },
+            body: JSON.stringify({ increment }),
+          })
+        }
+      }
+
+      if (!res.ok) {
+        syncBufferRef.current += increment
+        return
+      }
+
+      const data = await res.json()
+      const nextBalance = Number(data.balance ?? 0)
+      const nextMined = Number(data.minedToday ?? 0)
+      const nextCompleted = Boolean(data.miningCompleted)
+      const nextGate = Boolean(data.mustWithdraw)
+
+      setBalance(nextBalance)
+      balanceRef.current = nextBalance
+      setMinedAmount(nextMined)
+      minedAmountRef.current = nextMined
+      setIsCompleted(nextCompleted)
+      setMustWithdraw(nextGate)
+
+      localStorage.setItem('user_available_balance', String(nextBalance))
+      localStorage.setItem('minedToday', String(nextMined))
+      localStorage.setItem('miningCompleted', String(nextCompleted))
+      localStorage.setItem('withdrawalGateActive', String(nextGate))
+
+      if (data.blocked || nextGate) {
+        setIsMining(false)
+      }
+    } catch {
+      syncBufferRef.current += increment
+    } finally {
+      isSyncingRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -87,6 +178,7 @@ export default function DashboardPage() {
       }
       initialBalance = parsedBalance
       setBalance(parsedBalance)
+      balanceRef.current = parsedBalance
       evaluateGate(parsedBalance)
     }
     syncBalance()
@@ -103,25 +195,30 @@ export default function DashboardPage() {
 
     const savedProgress = localStorage.getItem('minedToday')
     const savedStatus = localStorage.getItem('miningCompleted')
-    if (savedProgress) setMinedAmount(parseFloat(savedProgress))
+    if (savedProgress) {
+      const parsed = parseFloat(savedProgress)
+      setMinedAmount(parsed)
+      minedAmountRef.current = parsed
+    }
     if (savedStatus === 'true') setIsCompleted(true)
 
-    const loadUser = async () => {
-      try {
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        )
-        const {
-          data: { session },
-        } = await supabase.auth.getSession()
+    const supabase = supabaseRef.current
+    if (!supabase) {
+      return () => window.removeEventListener('storage', syncBalance)
+    }
 
-        if (session?.access_token) {
-          setAccessToken(session.access_token)
-          accessTokenRef.current = session.access_token
+    const hydrateFromSession = async (
+      token: string | null,
+      userId?: string,
+      email?: string
+    ) => {
+      try {
+        if (token) {
+          setAccessToken(token)
+          accessTokenRef.current = token
 
           const res = await fetch('/api/gate-status', {
-            headers: { Authorization: `Bearer ${session.access_token}` },
+            headers: { Authorization: `Bearer ${token}` },
           })
           if (res.ok) {
             const g = await res.json()
@@ -131,7 +228,9 @@ export default function DashboardPage() {
             const serverGate = Boolean(g.mustWithdraw)
 
             setBalance(b)
+            balanceRef.current = b
             setMinedAmount(serverMined)
+            minedAmountRef.current = serverMined
             setIsCompleted(serverCompleted)
             setMustWithdraw(serverGate)
             if (g.fullName) setFullName(g.fullName)
@@ -140,22 +239,28 @@ export default function DashboardPage() {
             localStorage.setItem('minedToday', String(serverMined))
             localStorage.setItem('miningCompleted', String(serverCompleted))
             localStorage.setItem('withdrawalGateActive', String(serverGate))
+
+            if (syncBufferRef.current > 0) {
+              const pending = syncBufferRef.current
+              syncBufferRef.current = 0
+              void syncMiningChunk(pending)
+            }
             return
           }
         }
 
-        if (session?.user) {
+        if (userId) {
           const { data: profile } = await supabase
             .from('profiles')
             .select('full_name')
-            .eq('id', session.user.id)
+            .eq('id', userId)
             .single()
           if (profile?.full_name) {
             setFullName(profile.full_name)
             return
           }
-          if (session.user.email) {
-            setFullName(session.user.email.split('@')[0])
+          if (email) {
+            setFullName(email.split('@')[0])
             return
           }
         }
@@ -170,106 +275,76 @@ export default function DashboardPage() {
         setFullName(storedName)
       }
     }
-    loadUser()
+
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      void hydrateFromSession(
+        session?.access_token ?? null,
+        session?.user?.id,
+        session?.user?.email
+      )
+    })
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      void hydrateFromSession(
+        session?.access_token ?? null,
+        session?.user?.id,
+        session?.user?.email
+      )
+    })
 
     return () => {
+      subscription.unsubscribe()
       window.removeEventListener('storage', syncBalance)
     }
-  }, [])
-
-  const syncMiningChunk = async (increment: number) => {
-    const token = accessTokenRef.current
-    if (!token || isSyncingRef.current || increment <= 0) return
-
-    isSyncingRef.current = true
-    try {
-      const res = await fetch('/api/mining/sync', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ increment }),
-      })
-      if (!res.ok) return
-
-      const data = await res.json()
-      const nextBalance = Number(data.balance ?? 0)
-      const nextMined = Number(data.minedToday ?? 0)
-      const nextCompleted = Boolean(data.miningCompleted)
-      const nextGate = Boolean(data.mustWithdraw)
-
-      setBalance(nextBalance)
-      setMinedAmount(nextMined)
-      setIsCompleted(nextCompleted)
-      setMustWithdraw(nextGate)
-
-      localStorage.setItem('user_available_balance', String(nextBalance))
-      localStorage.setItem('minedToday', String(nextMined))
-      localStorage.setItem('miningCompleted', String(nextCompleted))
-      localStorage.setItem('withdrawalGateActive', String(nextGate))
-
-      if (data.blocked || nextGate) {
-        setIsMining(false)
-      }
-    } catch {
-      // Keep local optimistic state if transient network error
-    } finally {
-      isSyncingRef.current = false
-    }
-  }
+  }, [syncMiningChunk])
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | undefined
-    if (isMining && minedAmount < DAILY_LIMIT) {
-      interval = setInterval(() => {
-        setMinedAmount((prev) => {
-          const increment = 3000
-          const nextVal = prev + increment
+    if (!isMining || isCompleted) return
 
-          if (nextVal >= DAILY_LIMIT) {
-            const finalChunk = DAILY_LIMIT - prev
-            const pendingFlush = syncBufferRef.current + finalChunk
-            syncBufferRef.current = 0
+    const interval = setInterval(() => {
+      const prev = minedAmountRef.current
+      if (prev >= DAILY_LIMIT) {
+        setIsMining(false)
+        setIsCompleted(true)
+        return
+      }
 
-            setIsMining(false)
-            setIsCompleted(true)
-            localStorage.setItem('miningCompleted', 'true')
-            localStorage.setItem('minedToday', DAILY_LIMIT.toString())
-            localStorage.setItem('lastMiningDate', new Date().toDateString())
+      const increment = 3000
+      const nextVal = Math.min(DAILY_LIMIT, prev + increment)
+      const applied = nextVal - prev
 
-            setBalance((currentBal) => {
-              const newTotal = currentBal + finalChunk
-              localStorage.setItem('user_available_balance', newTotal.toString())
-              return newTotal
-            })
+      minedAmountRef.current = nextVal
+      setMinedAmount(nextVal)
+      localStorage.setItem('minedToday', nextVal.toString())
 
-            void syncMiningChunk(pendingFlush)
-            return DAILY_LIMIT
-          }
+      const nextBal = balanceRef.current + applied
+      balanceRef.current = nextBal
+      setBalance(nextBal)
+      localStorage.setItem('user_available_balance', nextBal.toString())
 
-          syncBufferRef.current += increment
-          if (syncBufferRef.current >= 15000) {
-            const flushAmount = syncBufferRef.current
-            syncBufferRef.current = 0
-            void syncMiningChunk(flushAmount)
-          }
+      if (nextVal >= DAILY_LIMIT) {
+        const pendingFlush = syncBufferRef.current + applied
+        syncBufferRef.current = 0
+        setIsMining(false)
+        setIsCompleted(true)
+        localStorage.setItem('miningCompleted', 'true')
+        localStorage.setItem('lastMiningDate', new Date().toDateString())
+        void syncMiningChunk(pendingFlush)
+        return
+      }
 
-          setBalance((currentBal) => {
-            const newTotal = currentBal + increment
-            localStorage.setItem('user_available_balance', newTotal.toString())
-            return newTotal
-          })
+      syncBufferRef.current += applied
+      if (syncBufferRef.current >= 15000) {
+        const flushAmount = syncBufferRef.current
+        syncBufferRef.current = 0
+        void syncMiningChunk(flushAmount)
+      }
+    }, 400)
 
-          localStorage.setItem('minedToday', nextVal.toString())
-          return nextVal
-        })
-      }, 400)
-    }
-    return () => {
-      if (interval) clearInterval(interval)
-    }
-  }, [isMining, minedAmount])
+    return () => clearInterval(interval)
+  }, [isMining, isCompleted, syncMiningChunk])
 
   const startMining = () => {
     if (mustWithdraw && balance > 0) {
@@ -440,103 +515,4 @@ export default function DashboardPage() {
           <div className="grid grid-cols-3 gap-3">
             <button
               onClick={() => router.push('/support')}
-              className="bg-sky-400 hover:bg-sky-500 text-white p-3 rounded-2xl flex flex-col items-center justify-center text-center shadow-sm transition aspect-square"
-            >
-              <Headphones className="w-5 h-5 mb-1" />
-              <span className="text-[10px] font-bold">SUPPORT</span>
-            </button>
-
-            <button
-              onClick={() => router.push('/betting')}
-              className="bg-indigo-500 hover:bg-indigo-600 text-white p-3 rounded-2xl flex flex-col items-center justify-center text-center shadow-sm transition aspect-square"
-            >
-              <Gamepad2 className="w-5 h-5 mb-1" />
-              <span className="text-[10px] font-bold">BETTING</span>
-            </button>
-
-            <button
-              onClick={() => router.push('/electricity')}
-              className="bg-stone-600 hover:bg-stone-700 text-white p-3 rounded-2xl flex flex-col items-center justify-center text-center shadow-sm transition aspect-square"
-            >
-              <Zap className="w-5 h-5 mb-1" />
-              <span className="text-[10px] font-bold leading-tight">ELECTRICITY</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-white/5 border border-white/10 rounded-2xl h-28 w-full shadow-inner flex items-center justify-center text-white/50 font-medium text-sm">
-          Quick Service Hub
-        </div>
-      </main>
-
-      <nav className="fixed bottom-0 left-0 right-0 bg-black border-t border-white/10 z-50">
-        <div className="max-w-md mx-auto px-4 py-2 flex items-center justify-between">
-          <button
-            onClick={() => router.push('/calendar')}
-            className="flex flex-col items-center text-white/60 hover:text-white transition"
-          >
-            <Calendar className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px] font-medium">Calendar</span>
-          </button>
-
-          <button
-            onClick={() => router.push('/social')}
-            className="flex flex-col items-center text-white/60 hover:text-white transition"
-          >
-            <Users className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px] font-medium">Social</span>
-          </button>
-
-          <button
-            onClick={() => router.push('/dashboard')}
-            className="w-12 h-12 bg-white text-black rounded-full flex items-center justify-center shadow-2xl -mt-4 border-4 border-black hover:scale-105 transition-all"
-          >
-            <Plus className="w-6 h-6" />
-          </button>
-
-          <button
-            onClick={() => router.push('/support')}
-            className="flex flex-col items-center text-white/60 hover:text-white transition"
-          >
-            <HelpCircle className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px] font-medium">Support</span>
-          </button>
-
-          <button
-            onClick={() => router.push('/profile')}
-            className="flex flex-col items-center text-white/60 hover:text-white transition"
-          >
-            <User className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px] font-medium">Profile</span>
-          </button>
-        </div>
-      </nav>
-
-      <WithdrawalGateModal
-        open={mustWithdraw}
-        balance={`₦${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`}
-        withdrawHref="/withdraw"
-        payflexHref="/buy-payflex-code"
-      />
-    </div>
-  )
-}
-
-function PhoneIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-    </svg>
-  )
-}
+              className="bg-sky-400 hover:
