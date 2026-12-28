@@ -26,7 +26,7 @@ import { getDayKey } from '@/lib/withdrawalGate'
 export default function DashboardPage() {
   const router = useRouter()
   const [balance, setBalance] = useState<number>(0)
-  const [isHydrating, setIsHydrating] = useState<boolean>(true)
+  const [isHydrating, setIsHydrating] = useState<boolean>(false)
   const [showBalance, setShowBalance] = useState<boolean>(true)
   const [fullName, setFullName] = useState<string>('User')
   const [mustWithdraw, setMustWithdraw] = useState<boolean>(false)
@@ -67,9 +67,13 @@ export default function DashboardPage() {
     const rawGate = g.mustWithdraw ?? g.withdrawal_gate_active
 
     const nextBalance =
-      rawBalance !== undefined && rawBalance !== null ? Number(rawBalance) : balanceRef.current
+      rawBalance !== undefined && rawBalance !== null
+        ? Number(rawBalance)
+        : balanceRef.current
     const nextMined =
-      rawMined !== undefined && rawMined !== null ? Number(rawMined) : minedAmountRef.current
+      rawMined !== undefined && rawMined !== null
+        ? Number(rawMined)
+        : minedAmountRef.current
     const nextCompleted = Boolean(rawCompleted)
     const nextGate = Boolean(rawGate)
 
@@ -166,35 +170,60 @@ export default function DashboardPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return
 
-    const supabase = supabaseRef.current
-    if (!supabase) {
-      setIsHydrating(false)
-      return
+    const storedBalance = parseFloat(
+      localStorage.getItem('user_available_balance') || '0'
+    )
+    const storedMined = parseFloat(localStorage.getItem('minedToday') || '0')
+    const storedCompleted = localStorage.getItem('miningCompleted') === 'true'
+    const storedGate = localStorage.getItem('withdrawalGateActive') === 'true'
+
+    if (Number.isFinite(storedBalance) && storedBalance > 0) {
+      setBalance(storedBalance)
+      balanceRef.current = storedBalance
     }
+    if (Number.isFinite(storedMined) && storedMined > 0) {
+      setMinedAmount(storedMined)
+      minedAmountRef.current = storedMined
+    }
+    if (storedCompleted) setIsCompleted(true)
+    if (storedGate) setMustWithdraw(true)
+
+    const supabase = supabaseRef.current
+    if (!supabase) return
 
     let cancelled = false
 
-    const fetchGateWithRetry = async (token: string) => {
-      let res = await fetch('/api/gate-status', {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-      })
+    const fetchGateWithTimeout = async (token: string) => {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 4000)
+      try {
+        let res = await fetch('/api/gate-status', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+          signal: controller.signal,
+        })
 
-      if (res.status === 401) {
-        const { data } = await supabase.auth.refreshSession()
-        const refreshed = data.session?.access_token
-        if (refreshed) {
-          setAccessToken(refreshed)
-          accessTokenRef.current = refreshed
-          res = await fetch('/api/gate-status', {
-            headers: { Authorization: `Bearer ${refreshed}` },
-            cache: 'no-store',
-          })
+        if (res.status === 401) {
+          const { data } = await supabase.auth.refreshSession()
+          const refreshed = data.session?.access_token
+          if (refreshed) {
+            setAccessToken(refreshed)
+            accessTokenRef.current = refreshed
+            res = await fetch('/api/gate-status', {
+              headers: { Authorization: `Bearer ${refreshed}` },
+              cache: 'no-store',
+              signal: controller.signal,
+            })
+          }
         }
-      }
 
-      if (!res.ok) return null
-      return (await res.json()) as Record<string, unknown>
+        if (!res.ok) return null
+        return (await res.json()) as Record<string, unknown>
+      } catch {
+        return null
+      } finally {
+        clearTimeout(timeout)
+      }
     }
 
     const hydrateFromSession = async (
@@ -202,18 +231,17 @@ export default function DashboardPage() {
       userId?: string,
       email?: string
     ) => {
+      if (token) setIsHydrating(true)
       try {
         if (token) {
           setAccessToken(token)
           accessTokenRef.current = token
 
-          const g = await fetchGateWithRetry(token)
+          const g = await fetchGateWithTimeout(token)
           if (cancelled) return
 
           if (g) {
             applyServerSnapshot(g)
-            setIsHydrating(false)
-
             if (syncBufferRef.current > 0) {
               const pending = syncBufferRef.current
               syncBufferRef.current = 0
@@ -223,37 +251,17 @@ export default function DashboardPage() {
           }
         }
 
-        // Fallback if no session token yet: read cached values without zeroing out server data
-        const storedBalance = parseFloat(
-          localStorage.getItem('user_available_balance') || '0'
-        )
-        const storedMined = parseFloat(localStorage.getItem('minedToday') || '0')
-        const storedCompleted = localStorage.getItem('miningCompleted') === 'true'
-        const storedGate = localStorage.getItem('withdrawalGateActive') === 'true'
-
-        if (!cancelled) {
-          if (Number.isFinite(storedBalance)) {
-            setBalance(storedBalance)
-            balanceRef.current = storedBalance
-          }
-          if (Number.isFinite(storedMined)) {
-            setMinedAmount(storedMined)
-            minedAmountRef.current = storedMined
-          }
-          setIsCompleted(storedCompleted)
-          setMustWithdraw(storedGate)
-        }
-
         if (userId) {
           const { data: profile } = await supabase
             .from('profiles')
-            .select('full_name, balance, mined_today, mining_completed, withdrawal_gate_active')
+            .select(
+              'full_name, balance, mined_today, mining_completed, withdrawal_gate_active'
+            )
             .eq('id', userId)
             .single()
 
           if (!cancelled && profile) {
             applyServerSnapshot(profile as Record<string, unknown>)
-            setIsHydrating(false)
             return
           }
         }
@@ -266,8 +274,6 @@ export default function DashboardPage() {
             (email ? email.split('@')[0] : null)
           if (storedName) setFullName(storedName)
         }
-      } catch {
-        // Keep current UI state on transient error
       } finally {
         if (!cancelled) setIsHydrating(false)
       }
@@ -344,6 +350,7 @@ export default function DashboardPage() {
   }, [isMining, isCompleted, syncMiningChunk])
 
   const startMining = () => {
+    setIsHydrating(false)
     if (mustWithdraw && balance > 0) {
       return
     }
@@ -413,7 +420,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs text-white/60">Mined Value</span>
             <span className="font-bold text-white text-base">
-              {isHydrating ? 'Syncing...' : `₦${minedAmount.toLocaleString()}`}{' '}
+              ₦{minedAmount.toLocaleString()}{' '}
               <span className="text-xs text-white/40 font-normal">/ ₦300,000</span>
             </span>
           </div>
@@ -421,7 +428,7 @@ export default function DashboardPage() {
           {!isCompleted ? (
             <button
               onClick={startMining}
-              disabled={isMining || isHydrating}
+              disabled={isMining}
               className="w-full bg-white text-black font-bold py-2.5 rounded-xl hover:scale-105 transition-all duration-300 flex items-center justify-center gap-2 text-sm disabled:opacity-70 shadow-2xl"
             >
               {isMining ? (
@@ -452,12 +459,13 @@ export default function DashboardPage() {
               </p>
               <div className="flex items-center gap-2 mt-1">
                 <h2 className="text-2xl font-extrabold tracking-tight">
-                  {isHydrating
-                    ? 'Syncing...'
-                    : showBalance
-                      ? `NGN ${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
-                      : '₦ *****'}
+                  {showBalance
+                    ? `NGN ${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
+                    : '₦ *****'}
                 </h2>
+                {isHydrating && (
+                  <span className="text-[10px] text-blue-200/80">updating...</span>
+                )}
                 <button
                   onClick={() => setShowBalance(!showBalance)}
                   className="text-blue-200 hover:text-white transition"
