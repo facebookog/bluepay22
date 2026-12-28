@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { createClient } from '@supabase/supabase-js'
 import { AlertCircle } from 'lucide-react'
 
 export default function SignInPage() {
@@ -14,6 +15,13 @@ export default function SignInPage() {
   const router = useRouter()
 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([])
+  const supabaseRef = useRef<ReturnType<typeof createClient> | null>(null)
+  if (!supabaseRef.current && typeof window !== 'undefined') {
+    supabaseRef.current = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    )
+  }
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -21,16 +29,18 @@ export default function SignInPage() {
     setMessage('')
 
     try {
+      const cleanEmail = email.trim().toLowerCase()
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, type: 'signin' }),
+        body: JSON.stringify({ email: cleanEmail, type: 'signin' }),
       })
 
       const data = await res.json()
       setLoading(false)
 
       if (data.success) {
+        setEmail(cleanEmail)
         setStep('verify')
         setMessage(
           'Check your email for the 6-digit code! If it is not in your inbox, check your Spam, Junk, or Promotions folder in Gmail.'
@@ -46,8 +56,8 @@ export default function SignInPage() {
 
   const handleOtpChange = (index: number, value: string) => {
     if (value.length > 1) {
-      const pastedData = value.slice(0, 6).split('')
-      const newOtp = [...otp]
+      const pastedData = value.replace(/\D/g, '').slice(0, 6).split('')
+      const newOtp = Array(6).fill('')
       pastedData.forEach((char, i) => {
         newOtp[i] = char
       })
@@ -56,6 +66,8 @@ export default function SignInPage() {
       inputRefs.current[nextFocus]?.focus()
       return
     }
+
+    if (!/^\d*$/.test(value)) return
 
     const newOtp = [...otp]
     newOtp[index] = value
@@ -78,33 +90,54 @@ export default function SignInPage() {
     setMessage('')
 
     const code = otp.join('')
+    const cleanEmail = email.trim().toLowerCase()
 
     try {
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, code }),
+        body: JSON.stringify({ email: cleanEmail, code }),
       })
 
       const data = await res.json()
-      setLoading(false)
 
-      if (data.success) {
-        if (typeof window !== 'undefined') {
-          const serverName = data.user?.full_name || data.user?.name
-          const emailHandle = email.split('@')[0]
-          const derivedName = emailHandle.charAt(0).toUpperCase() + emailHandle.slice(1)
-          const finalName = serverName || derivedName
-
-          localStorage.setItem('userEmail', email)
-          localStorage.setItem('userName', finalName)
-          window.dispatchEvent(new Event('storage'))
-        }
-
-        router.push('/dashboard')
-      } else {
+      if (!res.ok || !data.success) {
+        setLoading(false)
         setMessage(data.error || 'Invalid verification code')
+        return
       }
+
+      const session = data?.session
+      if (supabaseRef.current && session?.access_token && session?.refresh_token) {
+        const { error: sessionError } = await supabaseRef.current.auth.setSession({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        })
+        if (sessionError) {
+          setLoading(false)
+          setMessage(sessionError.message)
+          return
+        }
+      } else {
+        setLoading(false)
+        setMessage('Verified, but no session token was returned. Please try again.')
+        return
+      }
+
+      if (typeof window !== 'undefined') {
+        const serverName = data.user?.full_name || data.user?.name
+        const emailHandle = cleanEmail.split('@')[0]
+        const derivedName = emailHandle.charAt(0).toUpperCase() + emailHandle.slice(1)
+        const finalName = serverName || derivedName
+
+        localStorage.setItem('userEmail', cleanEmail)
+        localStorage.setItem('userName', finalName)
+        window.dispatchEvent(new Event('storage'))
+      }
+
+      setLoading(false)
+      router.replace('/dashboard')
+      router.refresh()
     } catch {
       setLoading(false)
       setMessage('Failed to verify code. Please try again.')
