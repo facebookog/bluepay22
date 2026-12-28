@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js'
 import { cookies } from 'next/headers'
 import { getServerDayKey } from '@/lib/serverDayKey'
 
+const DAILY_LIMIT = 300000
+
 function getAuthedSupabase(accessToken?: string) {
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -41,19 +43,46 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const { data: profile, error } = await supabase
-    .from('profiles')
-    .select(
-      'balance, last_login_day, last_withdrawal_day, withdrawal_gate_active'
-    )
-    .eq('id', user.id)
-    .single()
+  const today = getServerDayKey()
+  const profileColumns =
+    'id, email, full_name, balance, last_login_day, last_withdrawal_day, withdrawal_gate_active, mined_today, last_mining_day, mining_completed'
 
-  if (error || !profile) {
-    return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
+  let { data: profile, error } = await supabase
+    .from('profiles')
+    .select(profileColumns)
+    .eq('id', user.id)
+    .maybeSingle()
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
-  const today = getServerDayKey()
+  if (!profile) {
+    const fallbackName =
+      user.user_metadata?.full_name || user.email?.split('@')[0] || 'User'
+
+    const { data: created, error: insertError } = await supabase
+      .from('profiles')
+      .insert({
+        id: user.id,
+        email: user.email ?? null,
+        full_name: fallbackName,
+        balance: 0,
+        last_login_day: today,
+        withdrawal_gate_active: false,
+        mined_today: 0,
+        last_mining_day: today,
+        mining_completed: false,
+      })
+      .select(profileColumns)
+      .single()
+
+    if (insertError || !created) {
+      return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
+    }
+    profile = created
+  }
+
   const balance = Number(profile.balance || 0)
   const lastLoginDay = profile.last_login_day
   const lastWithdrawDay = profile.last_withdrawal_day
@@ -68,17 +97,32 @@ export async function GET(request: Request) {
     (Boolean(profile.withdrawal_gate_active) ||
       (isNextDayLogin && !withdrewSinceLastLogin))
 
+  const isNewMiningDay = profile.last_mining_day !== today
+  const minedToday = isNewMiningDay ? 0 : Number(profile.mined_today || 0)
+  const miningCompleted = isNewMiningDay
+    ? false
+    : Boolean(profile.mining_completed) || minedToday >= DAILY_LIMIT
+
   await supabase
     .from('profiles')
     .update({
+      email: user.email ?? profile.email,
       last_login_day: today,
       withdrawal_gate_active: shouldGate,
+      mined_today: minedToday,
+      last_mining_day: today,
+      mining_completed: miningCompleted,
+      updated_at: new Date().toISOString(),
     })
     .eq('id', user.id)
 
   return NextResponse.json({
+    email: user.email ?? profile.email ?? null,
+    fullName: profile.full_name || user.email?.split('@')[0] || 'User',
     balance,
     mustWithdraw: shouldGate,
+    minedToday,
+    miningCompleted,
     dayKey: today,
   })
 }
