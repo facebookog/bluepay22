@@ -83,29 +83,3 @@ export default function DashboardPage() {
     syncBalance()
 
     window.addEventListener('storage', syncBalance)
-
-    const lastMiningDate = localStorage.getItem('lastMiningDate')
-    const todayStr = new Date().toDateString()
-    if (lastMiningDate !== todayStr) {
-      localStorage.setItem('lastMiningDate', todayStr)
-      localStorage.setItem('minedToday', '0')
-      localStorage.setItem('miningCompleted', 'false')
-    }
-
-    const savedProgress = localStorage.getItem('minedToday')
-    const savedStatus = localStorage.getItem('miningCompleted')
-    if (savedProgress) setMinedAmount(parseFloat(savedProgress))
-    if (savedStatus === 'true') setIsCompleted(true)
-
-    const loadUser = async () => {
-      try {
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        )
-        const {
-          data: { session },
-        } = await supabase.auth.getSession()
-
-        if (session?.access_token) {
-          const res = await fetch('/
