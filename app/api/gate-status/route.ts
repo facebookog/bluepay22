@@ -96,18 +96,7 @@ export async function GET(request: Request) {
   }
 
   const balance = Number(profile.balance || 0)
-  const lastLoginDay = profile.last_login_day
-  const lastWithdrawDay = profile.last_withdrawal_day
-
-  const isNextDayLogin = Boolean(lastLoginDay && lastLoginDay !== today)
-  const withdrewSinceLastLogin = Boolean(
-    lastWithdrawDay && lastLoginDay && lastWithdrawDay >= lastLoginDay
-  )
-
-  const shouldGate =
-    balance > 0 &&
-    (Boolean(profile.withdrawal_gate_active) ||
-      (isNextDayLogin && !withdrewSinceLastLogin))
+  const shouldGate = balance > 0
 
   const hasMiningDay = Boolean(profile.last_mining_day)
   const isNewMiningDay = hasMiningDay && profile.last_mining_day !== today
