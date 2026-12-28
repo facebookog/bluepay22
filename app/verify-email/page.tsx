@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { createClient } from '@supabase/supabase-js'
 import { AlertCircle, CheckCircle } from 'lucide-react'
 
 export default function VerifyEmailPage() {
@@ -14,6 +15,14 @@ export default function VerifyEmailPage() {
   const [canResend, setCanResend] = useState(false)
   const [email, setEmail] = useState('')
   const inputRefs = useRef<(HTMLInputElement | null)[]>([])
+
+  const supabaseRef = useRef<ReturnType<typeof createClient> | null>(null)
+  if (!supabaseRef.current && typeof window !== 'undefined') {
+    supabaseRef.current = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    )
+  }
 
   useEffect(() => {
     const storedEmail = sessionStorage.getItem('signupEmail')
@@ -111,9 +120,26 @@ export default function VerifyEmailPage() {
         return
       }
 
+      const session = data?.session
+      if (
+        supabaseRef.current &&
+        session?.access_token &&
+        session?.refresh_token
+      ) {
+        const { error: sessionError } = await supabaseRef.current.auth.setSession({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        })
+        if (sessionError) {
+          setError(sessionError.message)
+          return
+        }
+      }
+
       setSuccess(true)
       setTimeout(() => {
         router.push('/dashboard')
+        router.refresh()
       }, 1500)
     } catch (err) {
       console.error('[v0] Verification error:', err)
