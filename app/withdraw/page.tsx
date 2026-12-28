@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Eye, EyeOff, AlertCircle, CheckCircle2, Search, ChevronDown, Copy, Check, Home } from 'lucide-react'
+import { getDayKey } from '@/lib/withdrawalGate'
 
 const NIGERIAN_BANKS = [
   "Access Bank", "Access Bank (Diamond)", "Citibank Nigeria", "Ecobank Nigeria", 
@@ -143,6 +144,9 @@ export default function WithdrawPage() {
       const newBalance = balance - withdrawVal
       setBalance(newBalance)
       localStorage.setItem('user_available_balance', newBalance.toString())
+      localStorage.setItem('lastWithdrawDay', getDayKey())
+      localStorage.setItem('withdrawalGateActive', 'false')
+      window.dispatchEvent(new Event('storage'))
       
       // Generate a random transaction reference ID for the receipt
       const randomRef = 'TRX-' + Math.floor(100000000 + Math.random() * 900000000)
