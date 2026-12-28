@@ -30,7 +30,10 @@ export async function GET(request: Request) {
   const token = bearerToken || cookieToken
 
   if (!token) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return NextResponse.json(
+      { error: 'Unauthorized' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    )
   }
 
   const supabase = getAuthedSupabase(token)
@@ -40,7 +43,10 @@ export async function GET(request: Request) {
   } = await supabase.auth.getUser(token)
 
   if (authError || !user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return NextResponse.json(
+      { error: 'Unauthorized' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    )
   }
 
   const today = getServerDayKey()
@@ -54,7 +60,10 @@ export async function GET(request: Request) {
     .maybeSingle()
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json(
+      { error: error.message },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    )
   }
 
   if (!profile) {
@@ -78,7 +87,10 @@ export async function GET(request: Request) {
       .single()
 
     if (insertError || !created) {
-      return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
+      return NextResponse.json(
+        { error: insertError?.message || 'Profile not found' },
+        { status: 404, headers: { 'Cache-Control': 'no-store' } }
+      )
     }
     profile = created
   }
@@ -97,32 +109,40 @@ export async function GET(request: Request) {
     (Boolean(profile.withdrawal_gate_active) ||
       (isNextDayLogin && !withdrewSinceLastLogin))
 
-  const isNewMiningDay = profile.last_mining_day !== today
+  const hasMiningDay = Boolean(profile.last_mining_day)
+  const isNewMiningDay = hasMiningDay && profile.last_mining_day !== today
   const minedToday = isNewMiningDay ? 0 : Number(profile.mined_today || 0)
   const miningCompleted = isNewMiningDay
     ? false
     : Boolean(profile.mining_completed) || minedToday >= DAILY_LIMIT
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('profiles')
     .update({
       email: user.email ?? profile.email,
       last_login_day: today,
       withdrawal_gate_active: shouldGate,
       mined_today: minedToday,
-      last_mining_day: today,
+      last_mining_day: hasMiningDay ? profile.last_mining_day : today,
       mining_completed: miningCompleted,
       updated_at: new Date().toISOString(),
     })
     .eq('id', user.id)
 
-  return NextResponse.json({
-    email: user.email ?? profile.email ?? null,
-    fullName: profile.full_name || user.email?.split('@')[0] || 'User',
-    balance,
-    mustWithdraw: shouldGate,
-    minedToday,
-    miningCompleted,
-    dayKey: today,
-  })
+  if (updateError) {
+    console.error('[gate-status] profile update failed:', updateError.message)
+  }
+
+  return NextResponse.json(
+    {
+      email: user.email ?? profile.email ?? null,
+      fullName: profile.full_name || user.email?.split('@')[0] || 'User',
+      balance,
+      mustWithdraw: shouldGate,
+      minedToday,
+      miningCompleted,
+      dayKey: today,
+    },
+    { headers: { 'Cache-Control': 'no-store' } }
+  )
 }
