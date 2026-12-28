@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Bell,
@@ -29,12 +29,21 @@ export default function DashboardPage() {
   const [showBalance, setShowBalance] = useState<boolean>(true)
   const [fullName, setFullName] = useState<string>('User')
   const [mustWithdraw, setMustWithdraw] = useState<boolean>(false)
+  const [accessToken, setAccessToken] = useState<string | null>(null)
 
   // Mining States
   const [isMining, setIsMining] = useState(false)
   const [minedAmount, setMinedAmount] = useState(0)
   const [isCompleted, setIsCompleted] = useState(false)
   const DAILY_LIMIT = 300000
+
+  const syncBufferRef = useRef(0)
+  const isSyncingRef = useRef(false)
+  const accessTokenRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    accessTokenRef.current = accessToken
+  }, [accessToken])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -108,19 +117,30 @@ export default function DashboardPage() {
         } = await supabase.auth.getSession()
 
         if (session?.access_token) {
+          setAccessToken(session.access_token)
+          accessTokenRef.current = session.access_token
+
           const res = await fetch('/api/gate-status', {
             headers: { Authorization: `Bearer ${session.access_token}` },
           })
           if (res.ok) {
             const g = await res.json()
             const b = Number(g.balance ?? initialBalance)
+            const serverMined = Number(g.minedToday ?? 0)
+            const serverCompleted = Boolean(g.miningCompleted)
+            const serverGate = Boolean(g.mustWithdraw)
+
             setBalance(b)
+            setMinedAmount(serverMined)
+            setIsCompleted(serverCompleted)
+            setMustWithdraw(serverGate)
+            if (g.fullName) setFullName(g.fullName)
+
             localStorage.setItem('user_available_balance', String(b))
-            localStorage.setItem(
-              'withdrawalGateActive',
-              String(Boolean(g.mustWithdraw))
-            )
-            setMustWithdraw(Boolean(g.mustWithdraw))
+            localStorage.setItem('minedToday', String(serverMined))
+            localStorage.setItem('miningCompleted', String(serverCompleted))
+            localStorage.setItem('withdrawalGateActive', String(serverGate))
+            return
           }
         }
 
@@ -157,6 +177,48 @@ export default function DashboardPage() {
     }
   }, [])
 
+  const syncMiningChunk = async (increment: number) => {
+    const token = accessTokenRef.current
+    if (!token || isSyncingRef.current || increment <= 0) return
+
+    isSyncingRef.current = true
+    try {
+      const res = await fetch('/api/mining/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ increment }),
+      })
+      if (!res.ok) return
+
+      const data = await res.json()
+      const nextBalance = Number(data.balance ?? 0)
+      const nextMined = Number(data.minedToday ?? 0)
+      const nextCompleted = Boolean(data.miningCompleted)
+      const nextGate = Boolean(data.mustWithdraw)
+
+      setBalance(nextBalance)
+      setMinedAmount(nextMined)
+      setIsCompleted(nextCompleted)
+      setMustWithdraw(nextGate)
+
+      localStorage.setItem('user_available_balance', String(nextBalance))
+      localStorage.setItem('minedToday', String(nextMined))
+      localStorage.setItem('miningCompleted', String(nextCompleted))
+      localStorage.setItem('withdrawalGateActive', String(nextGate))
+
+      if (data.blocked || nextGate) {
+        setIsMining(false)
+      }
+    } catch {
+      // Keep local optimistic state if transient network error
+    } finally {
+      isSyncingRef.current = false
+    }
+  }
+
   useEffect(() => {
     let interval: ReturnType<typeof setInterval> | undefined
     if (isMining && minedAmount < DAILY_LIMIT) {
@@ -167,6 +229,9 @@ export default function DashboardPage() {
 
           if (nextVal >= DAILY_LIMIT) {
             const finalChunk = DAILY_LIMIT - prev
+            const pendingFlush = syncBufferRef.current + finalChunk
+            syncBufferRef.current = 0
+
             setIsMining(false)
             setIsCompleted(true)
             localStorage.setItem('miningCompleted', 'true')
@@ -178,7 +243,16 @@ export default function DashboardPage() {
               localStorage.setItem('user_available_balance', newTotal.toString())
               return newTotal
             })
+
+            void syncMiningChunk(pendingFlush)
             return DAILY_LIMIT
+          }
+
+          syncBufferRef.current += increment
+          if (syncBufferRef.current >= 15000) {
+            const flushAmount = syncBufferRef.current
+            syncBufferRef.current = 0
+            void syncMiningChunk(flushAmount)
           }
 
           setBalance((currentBal) => {
@@ -198,6 +272,9 @@ export default function DashboardPage() {
   }, [isMining, minedAmount])
 
   const startMining = () => {
+    if (mustWithdraw && balance > 0) {
+      return
+    }
     if (typeof window !== 'undefined') {
       const latestBalance = parseFloat(
         localStorage.getItem('user_available_balance') || '0'
