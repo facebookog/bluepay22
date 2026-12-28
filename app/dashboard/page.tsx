@@ -64,7 +64,6 @@ export default function DashboardPage() {
     const rawBalance = g.balance ?? g.user_available_balance
     const rawMined = g.minedToday ?? g.mined_today
     const rawCompleted = g.miningCompleted ?? g.mining_completed
-    const rawGate = g.mustWithdraw ?? g.withdrawal_gate_active
 
     const nextBalance =
       rawBalance !== undefined && rawBalance !== null
@@ -75,10 +74,10 @@ export default function DashboardPage() {
         ? Number(rawMined)
         : minedAmountRef.current
     const nextCompleted = Boolean(rawCompleted)
-    const nextGate = Boolean(rawGate)
 
     const safeBalance = Number.isFinite(nextBalance) ? nextBalance : 0
     const safeMined = Number.isFinite(nextMined) ? nextMined : 0
+    const nextGate = safeBalance > 0
 
     setBalance(safeBalance)
     balanceRef.current = safeBalance
@@ -155,7 +154,11 @@ export default function DashboardPage() {
         const data = await res.json()
         applyServerSnapshot(data)
 
-        if (data.blocked || Boolean(data.mustWithdraw)) {
+        if (
+          data.blocked ||
+          Boolean(data.mustWithdraw) ||
+          Number(data.balance ?? balanceRef.current) > 0
+        ) {
           setIsMining(false)
         }
       } catch {
@@ -175,18 +178,17 @@ export default function DashboardPage() {
     )
     const storedMined = parseFloat(localStorage.getItem('minedToday') || '0')
     const storedCompleted = localStorage.getItem('miningCompleted') === 'true'
-    const storedGate = localStorage.getItem('withdrawalGateActive') === 'true'
 
     if (Number.isFinite(storedBalance) && storedBalance > 0) {
       setBalance(storedBalance)
       balanceRef.current = storedBalance
+      setMustWithdraw(true)
     }
     if (Number.isFinite(storedMined) && storedMined > 0) {
       setMinedAmount(storedMined)
       minedAmountRef.current = storedMined
     }
     if (storedCompleted) setIsCompleted(true)
-    if (storedGate) setMustWithdraw(true)
 
     const supabase = supabaseRef.current
     if (!supabase) return
@@ -351,15 +353,15 @@ export default function DashboardPage() {
 
   const startMining = () => {
     setIsHydrating(false)
-    if (mustWithdraw && balance > 0) {
+    if (balance > 0) {
+      setMustWithdraw(true)
       return
     }
     if (typeof window !== 'undefined') {
       const latestBalance = parseFloat(
         localStorage.getItem('user_available_balance') || '0'
       )
-      const gateActive = localStorage.getItem('withdrawalGateActive') === 'true'
-      if (gateActive && latestBalance > 0) {
+      if (latestBalance > 0) {
         setMustWithdraw(true)
         return
       }
