@@ -35,9 +35,9 @@ export function WithdrawalGateModal({
           Withdraw your balance to allocate today&apos;s 300k
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-white/75">
-          You still have <span className="font-bold text-white">{balance}</span> from
-          your previous session. Withdraw your balance first to unlock today&apos;s 300k
-          allocation and other MotionPay services.
+          You still have <span className="font-bold text-white">{balance}</span>{' '}
+          from your previous session. Withdraw your balance first to unlock
+          today&apos;s 300k allocation and other PayFlex services.
         </p>
 
         <div className="mt-6 flex flex-col gap-3">
