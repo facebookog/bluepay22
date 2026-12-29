@@ -78,12 +78,7 @@ export async function POST(request: Request) {
   const minedToday = Number(row.mined_today ?? 0)
   const miningCompleted =
     Boolean(row.mining_completed) || minedToday >= DAILY_LIMIT
-  const rowDay =
-    typeof row.last_mining_day === 'string' && row.last_mining_day
-      ? row.last_mining_day
-      : today
-
-  const mustWithdraw = balance >= DAILY_LIMIT && rowDay < today
+  const mustWithdraw = balance >= DAILY_LIMIT
 
   return NextResponse.json({
     balance,
@@ -91,7 +86,6 @@ export async function POST(request: Request) {
     miningCompleted,
     mustWithdraw,
     blocked: mustWithdraw || miningCompleted,
-    lastMiningDay: rowDay,
     dayKey: today,
   })
 }
