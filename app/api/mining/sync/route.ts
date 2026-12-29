@@ -19,7 +19,6 @@ export async function POST(request: Request) {
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
-  // Verify the caller's JWT first
   const authClient = createClient(supabaseUrl, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
@@ -45,8 +44,6 @@ export async function POST(request: Request) {
 
   const today = getServerDayKey()
 
-  // Prefer service role on the server so RPC execution isn't blocked by RLS/grants;
-  // fall back to bearer-scoped anon client if service key isn't set.
   const dbClient = serviceRoleKey
     ? createClient(supabaseUrl, serviceRoleKey, {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -77,12 +74,23 @@ export async function POST(request: Request) {
     )
   }
 
+  const balance = Number(row.balance ?? 0)
+  const minedToday = Number(row.mined_today ?? 0)
+  const miningCompleted = Boolean(row.mining_completed) || minedToday >= DAILY_LIMIT
+  const rowDay =
+    typeof row.last_mining_day === 'string' && row.last_mining_day
+      ? row.last_mining_day
+      : today
+
+  const mustWithdraw =
+    balance >= DAILY_LIMIT ||
+    (balance > 0 && rowDay < today) ||
+    Boolean(row.withdrawal_gate_active && (balance >= DAILY_LIMIT || rowDay < today))
+
   return NextResponse.json({
-    balance: Number(row.balance ?? 0),
-    minedToday: Number(row.mined_today ?? 0),
-    miningCompleted: Boolean(row.mining_completed),
-    mustWithdraw: Boolean(row.withdrawal_gate_active),
-    blocked: Boolean(row.blocked),
-    dayKey: today,
-  })
-}
+    balance,
+    minedToday,
+    miningCompleted,
+    mustWithdraw,
+    blocked: mustWithdraw || miningCompleted,
+    lastMiningDay
