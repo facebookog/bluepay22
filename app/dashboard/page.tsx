@@ -30,9 +30,11 @@ function shouldBlockWithdrawal(
   lastMiningDay: string | null | undefined,
   today: string = getDayKey()
 ): boolean {
-  if (balance >= DAILY_LIMIT) return true
-  if (balance > 0 && Boolean(lastMiningDay) && lastMiningDay! < today) return true
-  return false
+  return (
+    balance >= DAILY_LIMIT &&
+    Boolean(lastMiningDay) &&
+    lastMiningDay! < today
+  )
 }
 
 export default function DashboardPage() {
@@ -96,17 +98,11 @@ export default function DashboardPage() {
     const safeBalance = Number.isFinite(nextBalance) ? nextBalance : 0
     const safeMined = Number.isFinite(nextMined) ? nextMined : 0
 
-    const serverMustWithdraw =
-      typeof g.mustWithdraw === 'boolean'
-        ? g.mustWithdraw
-        : typeof g.withdrawal_gate_active === 'boolean'
-          ? g.withdrawal_gate_active
-          : null
-
-    const nextGate =
-      serverMustWithdraw !== null
-        ? serverMustWithdraw || shouldBlockWithdrawal(safeBalance, nextLastMiningDay, today)
-        : shouldBlockWithdrawal(safeBalance, nextLastMiningDay, today)
+    const nextGate = shouldBlockWithdrawal(
+      safeBalance,
+      nextLastMiningDay,
+      today
+    )
 
     setBalance(safeBalance)
     balanceRef.current = safeBalance
@@ -201,7 +197,6 @@ export default function DashboardPage() {
 
         const updatedBalance = Number(data.balance ?? balanceRef.current)
         if (
-          data.blocked ||
           Boolean(data.mustWithdraw) ||
           shouldBlockWithdrawal(updatedBalance, updatedLastMiningDay, today)
         ) {
@@ -232,7 +227,9 @@ export default function DashboardPage() {
     if (Number.isFinite(storedBalance) && storedBalance > 0) {
       setBalance(storedBalance)
       balanceRef.current = storedBalance
-      setMustWithdraw(shouldBlockWithdrawal(storedBalance, storedLastMiningDay, today))
+      setMustWithdraw(
+        shouldBlockWithdrawal(storedBalance, storedLastMiningDay, today)
+      )
     }
     if (Number.isFinite(storedMined) && storedMined > 0) {
       setMinedAmount(storedMined)
@@ -387,9 +384,7 @@ export default function DashboardPage() {
         syncBufferRef.current = 0
         setIsMining(false)
         setIsCompleted(true)
-        setMustWithdraw(true)
         localStorage.setItem('miningCompleted', 'true')
-        localStorage.setItem('withdrawalGateActive', 'true')
         localStorage.setItem('lastMiningDate', new Date().toDateString())
         void syncMiningChunk(pendingFlush)
         return
