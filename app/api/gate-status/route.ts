@@ -96,18 +96,14 @@ export async function GET(request: Request) {
   }
 
   const balance = Number(profile.balance || 0)
-  const lastMiningDay = profile.last_mining_day ?? null
-  const hasMiningDay = Boolean(lastMiningDay)
-  const isNewMiningDay = hasMiningDay && lastMiningDay !== today
-  const shouldGate =
-    balance >= DAILY_LIMIT && hasMiningDay && lastMiningDay! < today
+  const shouldGate = balance >= DAILY_LIMIT
 
+  const hasMiningDay = Boolean(profile.last_mining_day)
+  const isNewMiningDay = hasMiningDay && profile.last_mining_day !== today
   const minedToday = isNewMiningDay ? 0 : Number(profile.mined_today || 0)
   const miningCompleted = isNewMiningDay
     ? false
     : Boolean(profile.mining_completed) || minedToday >= DAILY_LIMIT
-
-  const nextLastMiningDay = hasMiningDay ? lastMiningDay : today
 
   const { error: updateError } = await supabase
     .from('profiles')
@@ -116,7 +112,7 @@ export async function GET(request: Request) {
       last_login_day: today,
       withdrawal_gate_active: shouldGate,
       mined_today: minedToday,
-      last_mining_day: nextLastMiningDay,
+      last_mining_day: hasMiningDay ? profile.last_mining_day : today,
       mining_completed: miningCompleted,
       updated_at: new Date().toISOString(),
     })
@@ -134,7 +130,6 @@ export async function GET(request: Request) {
       mustWithdraw: shouldGate,
       minedToday,
       miningCompleted,
-      lastMiningDay: nextLastMiningDay,
       dayKey: today,
     },
     { headers: { 'Cache-Control': 'no-store' } }
