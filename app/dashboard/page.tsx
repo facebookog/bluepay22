@@ -25,18 +25,6 @@ import { getDayKey } from '@/lib/withdrawalGate'
 
 const DAILY_LIMIT = 300000
 
-function shouldBlockWithdrawal(
-  balance: number,
-  lastMiningDay: string | null | undefined,
-  today: string = getDayKey()
-): boolean {
-  return (
-    balance >= DAILY_LIMIT &&
-    Boolean(lastMiningDay) &&
-    lastMiningDay! < today
-  )
-}
-
 export default function DashboardPage() {
   const router = useRouter()
   const [balance, setBalance] = useState<number>(0)
@@ -64,7 +52,6 @@ export default function DashboardPage() {
   const accessTokenRef = useRef<string | null>(null)
   const minedAmountRef = useRef(0)
   const balanceRef = useRef(0)
-  const lastMiningDayRef = useRef<string | null>(null)
 
   useEffect(() => {
     minedAmountRef.current = minedAmount
@@ -75,11 +62,9 @@ export default function DashboardPage() {
   }, [balance])
 
   const applyServerSnapshot = useCallback((g: Record<string, unknown>) => {
-    const today = getDayKey()
     const rawBalance = g.balance ?? g.user_available_balance
     const rawMined = g.minedToday ?? g.mined_today
     const rawCompleted = g.miningCompleted ?? g.mining_completed
-    const rawLastMiningDay = g.lastMiningDay ?? g.last_mining_day
 
     const nextBalance =
       rawBalance !== undefined && rawBalance !== null
@@ -90,25 +75,15 @@ export default function DashboardPage() {
         ? Number(rawMined)
         : minedAmountRef.current
     const nextCompleted = Boolean(rawCompleted)
-    const nextLastMiningDay =
-      typeof rawLastMiningDay === 'string' && rawLastMiningDay
-        ? rawLastMiningDay
-        : lastMiningDayRef.current
 
     const safeBalance = Number.isFinite(nextBalance) ? nextBalance : 0
     const safeMined = Number.isFinite(nextMined) ? nextMined : 0
-
-    const nextGate = shouldBlockWithdrawal(
-      safeBalance,
-      nextLastMiningDay,
-      today
-    )
+    const nextGate = safeBalance >= DAILY_LIMIT
 
     setBalance(safeBalance)
     balanceRef.current = safeBalance
     setMinedAmount(safeMined)
     minedAmountRef.current = safeMined
-    lastMiningDayRef.current = nextLastMiningDay
     setIsCompleted(nextCompleted)
     setMustWithdraw(nextGate)
 
@@ -122,10 +97,7 @@ export default function DashboardPage() {
       localStorage.setItem('minedToday', String(safeMined))
       localStorage.setItem('miningCompleted', String(nextCompleted))
       localStorage.setItem('withdrawalGateActive', String(nextGate))
-      localStorage.setItem('lastLoginDay', today)
-      if (nextLastMiningDay) {
-        localStorage.setItem('lastMiningDay', nextLastMiningDay)
-      }
+      localStorage.setItem('lastLoginDay', getDayKey())
       localStorage.setItem('lastMiningDate', new Date().toDateString())
     }
   }, [])
@@ -181,24 +153,13 @@ export default function DashboardPage() {
         }
 
         const data = await res.json()
-        const today = getDayKey()
-        const updatedLastMiningDay =
-          typeof data.lastMiningDay === 'string'
-            ? data.lastMiningDay
-            : typeof data.last_mining_day === 'string'
-              ? data.last_mining_day
-              : today
-        lastMiningDayRef.current = updatedLastMiningDay
-
-        applyServerSnapshot({
-          ...data,
-          lastMiningDay: updatedLastMiningDay,
-        })
+        applyServerSnapshot(data)
 
         const updatedBalance = Number(data.balance ?? balanceRef.current)
         if (
+          data.blocked ||
           Boolean(data.mustWithdraw) ||
-          shouldBlockWithdrawal(updatedBalance, updatedLastMiningDay, today)
+          updatedBalance >= DAILY_LIMIT
         ) {
           setIsMining(false)
         }
@@ -214,22 +175,16 @@ export default function DashboardPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return
 
-    const today = getDayKey()
     const storedBalance = parseFloat(
       localStorage.getItem('user_available_balance') || '0'
     )
     const storedMined = parseFloat(localStorage.getItem('minedToday') || '0')
     const storedCompleted = localStorage.getItem('miningCompleted') === 'true'
-    const storedLastMiningDay = localStorage.getItem('lastMiningDay')
-
-    lastMiningDayRef.current = storedLastMiningDay
 
     if (Number.isFinite(storedBalance) && storedBalance > 0) {
       setBalance(storedBalance)
       balanceRef.current = storedBalance
-      setMustWithdraw(
-        shouldBlockWithdrawal(storedBalance, storedLastMiningDay, today)
-      )
+      setMustWithdraw(storedBalance >= DAILY_LIMIT)
     }
     if (Number.isFinite(storedMined) && storedMined > 0) {
       setMinedAmount(storedMined)
@@ -304,7 +259,7 @@ export default function DashboardPage() {
           const { data: profile } = await supabase
             .from('profiles')
             .select(
-              'full_name, balance, mined_today, mining_completed, last_mining_day, withdrawal_gate_active'
+              'full_name, balance, mined_today, mining_completed, withdrawal_gate_active'
             )
             .eq('id', userId)
             .single()
@@ -356,7 +311,6 @@ export default function DashboardPage() {
     if (!isMining || isCompleted) return
 
     const interval = setInterval(() => {
-      const today = getDayKey()
       const prev = minedAmountRef.current
       if (prev >= DAILY_LIMIT) {
         setIsMining(false)
@@ -371,8 +325,6 @@ export default function DashboardPage() {
       minedAmountRef.current = nextVal
       setMinedAmount(nextVal)
       localStorage.setItem('minedToday', nextVal.toString())
-      lastMiningDayRef.current = today
-      localStorage.setItem('lastMiningDay', today)
 
       const nextBal = balanceRef.current + applied
       balanceRef.current = nextBal
@@ -384,7 +336,9 @@ export default function DashboardPage() {
         syncBufferRef.current = 0
         setIsMining(false)
         setIsCompleted(true)
+        setMustWithdraw(true)
         localStorage.setItem('miningCompleted', 'true')
+        localStorage.setItem('withdrawalGateActive', 'true')
         localStorage.setItem('lastMiningDate', new Date().toDateString())
         void syncMiningChunk(pendingFlush)
         return
@@ -403,12 +357,7 @@ export default function DashboardPage() {
 
   const startMining = () => {
     setIsHydrating(false)
-    const today = getDayKey()
-    const currentLastMiningDay =
-      lastMiningDayRef.current ??
-      (typeof window !== 'undefined' ? localStorage.getItem('lastMiningDay') : null)
-
-    if (shouldBlockWithdrawal(balance, currentLastMiningDay, today)) {
+    if (balance >= DAILY_LIMIT) {
       setMustWithdraw(true)
       return
     }
@@ -416,7 +365,7 @@ export default function DashboardPage() {
       const latestBalance = parseFloat(
         localStorage.getItem('user_available_balance') || '0'
       )
-      if (shouldBlockWithdrawal(latestBalance, currentLastMiningDay, today)) {
+      if (latestBalance >= DAILY_LIMIT) {
         setMustWithdraw(true)
         return
       }
