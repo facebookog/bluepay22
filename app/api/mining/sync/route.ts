@@ -83,12 +83,7 @@ export async function POST(request: Request) {
       ? row.last_mining_day
       : today
 
-  const mustWithdraw =
-    balance >= DAILY_LIMIT ||
-    (balance > 0 && rowDay < today) ||
-    Boolean(
-      row.withdrawal_gate_active && (balance >= DAILY_LIMIT || rowDay < today)
-    )
+  const mustWithdraw = balance >= DAILY_LIMIT && rowDay < today
 
   return NextResponse.json({
     balance,
