@@ -99,10 +99,8 @@ export async function GET(request: Request) {
   const lastMiningDay = profile.last_mining_day ?? null
   const hasMiningDay = Boolean(lastMiningDay)
   const isNewMiningDay = hasMiningDay && lastMiningDay !== today
-  const isPreviousDayBalance =
-    balance > 0 && hasMiningDay && lastMiningDay! < today
-
-  const shouldGate = balance >= DAILY_LIMIT || isPreviousDayBalance
+  const shouldGate =
+    balance >= DAILY_LIMIT && hasMiningDay && lastMiningDay! < today
 
   const minedToday = isNewMiningDay ? 0 : Number(profile.mined_today || 0)
   const miningCompleted = isNewMiningDay
