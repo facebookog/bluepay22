@@ -33,7 +33,7 @@ export default function BuyPayFlexCodePage() {
   // Updated Renmoney MFB Details
   const MANUAL_BANK = {
     bankName: 'PAGA BANK',
-    accountNumber: '4240266787',
+    accountNumber: '2338774190',
     accountName: 'LIGHT MOMOH',
     PayFlexCodeRate: '₦17,500 for the PayFlex code',
   }
