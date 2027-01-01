@@ -96,7 +96,6 @@ export async function GET(request: Request) {
   }
 
   const balance = Number(profile.balance || 0)
-  const shouldGate = balance >= DAILY_LIMIT
 
   const hasMiningDay = Boolean(profile.last_mining_day)
   const isNewMiningDay = hasMiningDay && profile.last_mining_day !== today
@@ -110,7 +109,7 @@ export async function GET(request: Request) {
     .update({
       email: user.email ?? profile.email,
       last_login_day: today,
-      withdrawal_gate_active: shouldGate,
+      withdrawal_gate_active: false,
       mined_today: minedToday,
       last_mining_day: hasMiningDay ? profile.last_mining_day : today,
       mining_completed: miningCompleted,
@@ -127,7 +126,7 @@ export async function GET(request: Request) {
       email: user.email ?? profile.email ?? null,
       fullName: profile.full_name || user.email?.split('@')[0] || 'User',
       balance,
-      mustWithdraw: shouldGate,
+      mustWithdraw: false,
       minedToday,
       miningCompleted,
       dayKey: today,
