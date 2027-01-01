@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Bell,
@@ -19,10 +19,11 @@ import {
   Play,
   CheckCircle2,
 } from 'lucide-react'
-import { createClient } from '@supabase/supabase-js'
 import { WithdrawalGateModal } from '@/components/WithdrawalGateModal'
 
 const DAILY_LIMIT = 300000
+const MINING_INCREMENT = 3000
+const MINING_INTERVAL_MS = 400
 
 function getDayKey(date: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -33,33 +34,26 @@ function getDayKey(date: Date = new Date()): string {
   }).format(date)
 }
 
+function parseNonNegativeNumber(raw: string | null): number {
+  if (!raw) return 0
+  const parsed = Number.parseFloat(raw)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+}
+
 export default function DashboardPage() {
   const router = useRouter()
   const [balance, setBalance] = useState<number>(0)
-  const [, setIsHydrating] = useState<boolean>(false)
   const [showBalance, setShowBalance] = useState<boolean>(true)
   const [fullName, setFullName] = useState<string>('User')
-  const [, setMustWithdraw] = useState<boolean>(false)
-  const [, setAccessToken] = useState<string | null>(null)
 
   // Mining States
   const [isMining, setIsMining] = useState(false)
   const [minedAmount, setMinedAmount] = useState(0)
   const [isCompleted, setIsCompleted] = useState(false)
 
-  const supabaseRef = useRef<ReturnType<typeof createClient> | null>(null)
-  if (!supabaseRef.current && typeof window !== 'undefined') {
-    supabaseRef.current = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    )
-  }
-
-  const syncBufferRef = useRef(0)
-  const isSyncingRef = useRef(false)
-  const accessTokenRef = useRef<string | null>(null)
   const minedAmountRef = useRef(0)
   const balanceRef = useRef(0)
+  const activeDayRef = useRef(getDayKey())
 
   useEffect(() => {
     minedAmountRef.current = minedAmount
@@ -69,322 +63,124 @@ export default function DashboardPage() {
     balanceRef.current = balance
   }, [balance])
 
-  const applyServerSnapshot = useCallback(
-    (g: Record<string, unknown>, isSyncUpdate = false) => {
-      const rawBalance = g.balance ?? g.user_available_balance
-      const rawMined = g.minedToday ?? g.mined_today
-      const rawCompleted = g.miningCompleted ?? g.mining_completed
-
-      const serverBalance =
-        rawBalance !== undefined && rawBalance !== null
-          ? Number(rawBalance)
-          : balanceRef.current
-      const serverMined =
-        rawMined !== undefined && rawMined !== null
-          ? Number(rawMined)
-          : minedAmountRef.current
-      const nextCompleted = Boolean(rawCompleted)
-
-      const safeBalance = isSyncUpdate
-        ? Math.max(
-            balanceRef.current,
-            Number.isFinite(serverBalance) ? serverBalance : 0
-          )
-        : Number.isFinite(serverBalance)
-          ? serverBalance
-          : 0
-
-      const safeMined = isSyncUpdate
-        ? Math.max(
-            minedAmountRef.current,
-            Number.isFinite(serverMined) ? serverMined : 0
-          )
-        : Number.isFinite(serverMined)
-          ? serverMined
-          : 0
-
-      setBalance(safeBalance)
-      balanceRef.current = safeBalance
-      setMinedAmount(safeMined)
-      minedAmountRef.current = safeMined
-      setIsCompleted(nextCompleted)
-      setMustWithdraw(false)
-
-      const nameFromServer =
-        (typeof g.fullName === 'string' && g.fullName) ||
-        (typeof g.full_name === 'string' && g.full_name)
-      if (nameFromServer) setFullName(nameFromServer)
-
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('user_available_balance', String(safeBalance))
-        localStorage.setItem('minedToday', String(safeMined))
-        localStorage.setItem('miningCompleted', String(nextCompleted))
-        localStorage.setItem('withdrawalGateActive', 'false')
-        localStorage.setItem('lastLoginDay', getDayKey())
-        localStorage.setItem('lastMiningDate', new Date().toDateString())
-      }
-    },
-    []
-  )
-
-  const syncMiningChunk = useCallback(
-    async (increment: number) => {
-      let token = accessTokenRef.current
-      if (!token && supabaseRef.current) {
-        const { data } = await supabaseRef.current.auth.getSession()
-        token = data.session?.access_token ?? null
-        if (token) {
-          setAccessToken(token)
-          accessTokenRef.current = token
-        }
-      }
-
-      if (!token || isSyncingRef.current || increment <= 0) {
-        if (increment > 0) syncBufferRef.current += increment
-        return
-      }
-
-      isSyncingRef.current = true
-      try {
-        let res = await fetch('/api/mining/sync', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ increment }),
-        })
-
-        if (res.status === 401 && supabaseRef.current) {
-          const { data } = await supabaseRef.current.auth.refreshSession()
-          const refreshed = data.session?.access_token
-          if (refreshed) {
-            setAccessToken(refreshed)
-            accessTokenRef.current = refreshed
-            res = await fetch('/api/mining/sync', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${refreshed}`,
-              },
-              body: JSON.stringify({ increment }),
-            })
-          }
-        }
-
-        if (!res.ok) {
-          syncBufferRef.current += increment
-          return
-        }
-
-        const data = await res.json()
-        applyServerSnapshot(data, true)
-      } catch {
-        syncBufferRef.current += increment
-      } finally {
-        isSyncingRef.current = false
-      }
-    },
-    [applyServerSnapshot]
-  )
-
+  // Device-only hydration (never fetches balance/mining from Supabase or another device)
   useEffect(() => {
     if (typeof window === 'undefined') return
 
-    const todayLocal = new Date().toDateString()
-    const storedMiningDate = localStorage.getItem('lastMiningDate')
-    const isTodayLocal = storedMiningDate === todayLocal
+    const todayKey = getDayKey()
+    activeDayRef.current = todayKey
 
-    const storedBalance = parseFloat(
-      localStorage.getItem('user_available_balance') || '0'
+    const storedName =
+      sessionStorage.getItem('signupFullName') ||
+      localStorage.getItem('signupFullName') ||
+      localStorage.getItem('userName')
+    if (storedName) setFullName(storedName)
+
+    const storedBalance = parseNonNegativeNumber(
+      localStorage.getItem('user_available_balance')
     )
-    const storedMined = isTodayLocal
-      ? parseFloat(localStorage.getItem('minedToday') || '0')
-      : 0
-    const storedCompleted =
-      isTodayLocal && localStorage.getItem('miningCompleted') === 'true'
+    setBalance(storedBalance)
+    balanceRef.current = storedBalance
 
-    if (Number.isFinite(storedBalance) && storedBalance > 0) {
-      setBalance(storedBalance)
-      balanceRef.current = storedBalance
-      setMustWithdraw(false)
-    }
-    if (Number.isFinite(storedMined) && storedMined > 0) {
-      setMinedAmount(storedMined)
-      minedAmountRef.current = storedMined
-    }
-    setIsCompleted(storedCompleted)
-
-    const supabase = supabaseRef.current
-    if (!supabase) return
-
-    let cancelled = false
-
-    const fetchGateWithTimeout = async (token: string) => {
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 4000)
-      try {
-        let res = await fetch('/api/gate-status', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-          signal: controller.signal,
-        })
-
-        if (res.status === 401) {
-          const { data } = await supabase.auth.refreshSession()
-          const refreshed = data.session?.access_token
-          if (refreshed) {
-            setAccessToken(refreshed)
-            accessTokenRef.current = refreshed
-            res = await fetch('/api/gate-status', {
-              headers: { Authorization: `Bearer ${refreshed}` },
-              cache: 'no-store',
-              signal: controller.signal,
-            })
-          }
-        }
-
-        if (!res.ok) return null
-        return (await res.json()) as Record<string, unknown>
-      } catch {
-        return null
-      } finally {
-        clearTimeout(timeout)
-      }
+    const storedDay = localStorage.getItem('miningDayKey')
+    if (storedDay !== todayKey) {
+      localStorage.setItem('miningDayKey', todayKey)
+      localStorage.setItem('minedToday', '0')
+      localStorage.setItem('miningCompleted', 'false')
+      localStorage.setItem('withdrawalGateActive', 'false')
+      setMinedAmount(0)
+      minedAmountRef.current = 0
+      setIsCompleted(false)
+      return
     }
 
-    const hydrateFromSession = async (
-      token: string | null,
-      userId?: string,
-      email?: string
-    ) => {
-      if (token) setIsHydrating(true)
-      try {
-        if (token) {
-          setAccessToken(token)
-          accessTokenRef.current = token
+    const clampedMined = Math.min(
+      DAILY_LIMIT,
+      parseNonNegativeNumber(localStorage.getItem('minedToday'))
+    )
+    const completed =
+      localStorage.getItem('miningCompleted') === 'true' ||
+      clampedMined >= DAILY_LIMIT
 
-          const g = await fetchGateWithTimeout(token)
-          if (cancelled) return
+    setMinedAmount(clampedMined)
+    minedAmountRef.current = clampedMined
+    setIsCompleted(completed)
+    localStorage.setItem('minedToday', String(clampedMined))
+    localStorage.setItem('miningCompleted', String(completed))
+    localStorage.setItem('withdrawalGateActive', 'false')
+  }, [])
 
-          if (g) {
-            applyServerSnapshot(g, false)
-            if (syncBufferRef.current > 0) {
-              const pending = syncBufferRef.current
-              syncBufferRef.current = 0
-              void syncMiningChunk(pending)
-            }
-            return
-          }
-        }
-
-        if (userId) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select(
-              'full_name, balance, mined_today, mining_completed, withdrawal_gate_active'
-            )
-            .eq('id', userId)
-            .single()
-
-          if (!cancelled && profile) {
-            applyServerSnapshot(profile as Record<string, unknown>, false)
-            return
-          }
-        }
-
-        if (!cancelled) {
-          const storedName =
-            sessionStorage.getItem('signupFullName') ||
-            localStorage.getItem('signupFullName') ||
-            localStorage.getItem('userName') ||
-            (email ? email.split('@')[0] : null)
-          if (storedName) setFullName(storedName)
-        }
-      } finally {
-        if (!cancelled) setIsHydrating(false)
-      }
-    }
-
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      void hydrateFromSession(
-        session?.access_token ?? null,
-        session?.user?.id,
-        session?.user?.email
-      )
-    })
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      void hydrateFromSession(
-        session?.access_token ?? null,
-        session?.user?.id,
-        session?.user?.email
-      )
-    })
-
-    return () => {
-      cancelled = true
-      subscription.unsubscribe()
-    }
-  }, [applyServerSnapshot, syncMiningChunk])
-
+  // Mining loop (strictly capped at 300,000/day, persisted locally on every tick)
   useEffect(() => {
     if (!isMining || isCompleted) return
 
     const interval = setInterval(() => {
-      const prev = minedAmountRef.current
+      const todayKey = getDayKey()
+
+      if (activeDayRef.current !== todayKey) {
+        activeDayRef.current = todayKey
+        minedAmountRef.current = 0
+        setMinedAmount(0)
+        setIsCompleted(false)
+        localStorage.setItem('miningDayKey', todayKey)
+        localStorage.setItem('minedToday', '0')
+        localStorage.setItem('miningCompleted', 'false')
+      }
+
+      const prev = Math.min(DAILY_LIMIT, Math.max(0, minedAmountRef.current))
       if (prev >= DAILY_LIMIT) {
         setIsMining(false)
         setIsCompleted(true)
+        localStorage.setItem('miningCompleted', 'true')
         return
       }
 
-      const increment = 3000
-      const nextVal = Math.min(DAILY_LIMIT, prev + increment)
-      const applied = nextVal - prev
+      const applied = Math.min(MINING_INCREMENT, DAILY_LIMIT - prev)
+      const nextMined = prev + applied
+      const nextBalance = balanceRef.current + applied
 
-      minedAmountRef.current = nextVal
-      setMinedAmount(nextVal)
-      localStorage.setItem('minedToday', nextVal.toString())
+      minedAmountRef.current = nextMined
+      setMinedAmount(nextMined)
+      localStorage.setItem('miningDayKey', todayKey)
+      localStorage.setItem('minedToday', String(nextMined))
 
-      const nextBal = balanceRef.current + applied
-      balanceRef.current = nextBal
-      setBalance(nextBal)
-      localStorage.setItem('user_available_balance', nextBal.toString())
+      balanceRef.current = nextBalance
+      setBalance(nextBalance)
+      localStorage.setItem('user_available_balance', String(nextBalance))
 
-      if (nextVal >= DAILY_LIMIT) {
-        const pendingFlush = syncBufferRef.current + applied
-        syncBufferRef.current = 0
+      if (nextMined >= DAILY_LIMIT) {
         setIsMining(false)
         setIsCompleted(true)
-        setMustWithdraw(false)
         localStorage.setItem('miningCompleted', 'true')
         localStorage.setItem('withdrawalGateActive', 'false')
-        localStorage.setItem('lastMiningDate', new Date().toDateString())
-        void syncMiningChunk(pendingFlush)
-        return
       }
-
-      syncBufferRef.current += applied
-      if (syncBufferRef.current >= 15000) {
-        const flushAmount = syncBufferRef.current
-        syncBufferRef.current = 0
-        void syncMiningChunk(flushAmount)
-      }
-    }, 400)
+    }, MINING_INTERVAL_MS)
 
     return () => clearInterval(interval)
-  }, [isMining, isCompleted, syncMiningChunk])
+  }, [isMining, isCompleted])
 
   const startMining = () => {
-    setIsHydrating(false)
-    if (isCompleted) return
+    const todayKey = getDayKey()
+    if (activeDayRef.current !== todayKey) {
+      activeDayRef.current = todayKey
+      minedAmountRef.current = 0
+      setMinedAmount(0)
+      setIsCompleted(false)
+      localStorage.setItem('miningDayKey', todayKey)
+      localStorage.setItem('minedToday', '0')
+      localStorage.setItem('miningCompleted', 'false')
+    }
+
+    if (isCompleted || minedAmountRef.current >= DAILY_LIMIT) {
+      setIsCompleted(true)
+      setIsMining(false)
+      return
+    }
+
     setIsMining(true)
   }
 
-  const progressPercentage = (minedAmount / DAILY_LIMIT) * 100
+  const progressPercentage = Math.min(100, (minedAmount / DAILY_LIMIT) * 100)
 
   return (
     <div className="min-h-screen bg-black pb-24 text-white">
