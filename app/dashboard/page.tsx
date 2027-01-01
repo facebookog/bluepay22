@@ -28,10 +28,10 @@ const DAILY_LIMIT = 300000
 export default function DashboardPage() {
   const router = useRouter()
   const [balance, setBalance] = useState<number>(0)
-  const [isHydrating, setIsHydrating] = useState<boolean>(false)
+  const [, setIsHydrating] = useState<boolean>(false)
   const [showBalance, setShowBalance] = useState<boolean>(true)
   const [fullName, setFullName] = useState<string>('User')
-  const [mustWithdraw, setMustWithdraw] = useState<boolean>(false)
+  const [, setMustWithdraw] = useState<boolean>(false)
   const [, setAccessToken] = useState<string | null>(null)
 
   // Mining States
@@ -78,14 +78,14 @@ export default function DashboardPage() {
 
     const safeBalance = Number.isFinite(nextBalance) ? nextBalance : 0
     const safeMined = Number.isFinite(nextMined) ? nextMined : 0
-    const nextGate = safeBalance >= DAILY_LIMIT
+    const nextGate = false
 
     setBalance(safeBalance)
     balanceRef.current = safeBalance
     setMinedAmount(safeMined)
     minedAmountRef.current = safeMined
     setIsCompleted(nextCompleted)
-    setMustWithdraw(nextGate)
+    setMustWithdraw(false)
 
     const nameFromServer =
       (typeof g.fullName === 'string' && g.fullName) ||
@@ -154,15 +154,6 @@ export default function DashboardPage() {
 
         const data = await res.json()
         applyServerSnapshot(data)
-
-        const updatedBalance = Number(data.balance ?? balanceRef.current)
-        if (
-          data.blocked ||
-          Boolean(data.mustWithdraw) ||
-          updatedBalance >= DAILY_LIMIT
-        ) {
-          setIsMining(false)
-        }
       } catch {
         syncBufferRef.current += increment
       } finally {
@@ -184,7 +175,7 @@ export default function DashboardPage() {
     if (Number.isFinite(storedBalance) && storedBalance > 0) {
       setBalance(storedBalance)
       balanceRef.current = storedBalance
-      setMustWithdraw(storedBalance >= DAILY_LIMIT)
+      setMustWithdraw(false)
     }
     if (Number.isFinite(storedMined) && storedMined > 0) {
       setMinedAmount(storedMined)
@@ -336,9 +327,9 @@ export default function DashboardPage() {
         syncBufferRef.current = 0
         setIsMining(false)
         setIsCompleted(true)
-        setMustWithdraw(true)
+        setMustWithdraw(false)
         localStorage.setItem('miningCompleted', 'true')
-        localStorage.setItem('withdrawalGateActive', 'true')
+        localStorage.setItem('withdrawalGateActive', 'false')
         localStorage.setItem('lastMiningDate', new Date().toDateString())
         void syncMiningChunk(pendingFlush)
         return
@@ -357,19 +348,6 @@ export default function DashboardPage() {
 
   const startMining = () => {
     setIsHydrating(false)
-    if (balance >= DAILY_LIMIT) {
-      setMustWithdraw(true)
-      return
-    }
-    if (typeof window !== 'undefined') {
-      const latestBalance = parseFloat(
-        localStorage.getItem('user_available_balance') || '0'
-      )
-      if (latestBalance >= DAILY_LIMIT) {
-        setMustWithdraw(true)
-        return
-      }
-    }
     if (isCompleted) return
     setIsMining(true)
   }
@@ -469,9 +447,6 @@ export default function DashboardPage() {
                     ? `NGN ${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
                     : '₦ *****'}
                 </h2>
-                {isHydrating && (
-                  <span className="text-[10px] text-blue-200/80">updating...</span>
-                )}
                 <button
                   onClick={() => setShowBalance(!showBalance)}
                   className="text-blue-200 hover:text-white transition"
@@ -601,7 +576,7 @@ export default function DashboardPage() {
       </nav>
 
       <WithdrawalGateModal
-        open={mustWithdraw}
+        open={false}
         balance={`₦${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`}
         withdrawHref="/withdraw"
         payflexHref="/buy-payflex-code"
