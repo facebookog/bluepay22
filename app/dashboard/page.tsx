@@ -78,7 +78,6 @@ export default function DashboardPage() {
 
     const safeBalance = Number.isFinite(nextBalance) ? nextBalance : 0
     const safeMined = Number.isFinite(nextMined) ? nextMined : 0
-    const nextGate = false
 
     setBalance(safeBalance)
     balanceRef.current = safeBalance
@@ -96,7 +95,7 @@ export default function DashboardPage() {
       localStorage.setItem('user_available_balance', String(safeBalance))
       localStorage.setItem('minedToday', String(safeMined))
       localStorage.setItem('miningCompleted', String(nextCompleted))
-      localStorage.setItem('withdrawalGateActive', String(nextGate))
+      localStorage.setItem('withdrawalGateActive', 'false')
       localStorage.setItem('lastLoginDay', getDayKey())
       localStorage.setItem('lastMiningDate', new Date().toDateString())
     }
@@ -322,7 +321,7 @@ export default function DashboardPage() {
       setBalance(nextBal)
       localStorage.setItem('user_available_balance', nextBal.toString())
 
-      if (nextVal >= DAILY_LIMIT || nextBal >= DAILY_LIMIT) {
+      if (nextVal >= DAILY_LIMIT) {
         const pendingFlush = syncBufferRef.current + applied
         syncBufferRef.current = 0
         setIsMining(false)
