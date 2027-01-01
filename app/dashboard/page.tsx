@@ -21,9 +21,17 @@ import {
 } from 'lucide-react'
 import { createClient } from '@supabase/supabase-js'
 import { WithdrawalGateModal } from '@/components/WithdrawalGateModal'
-import { getDayKey } from '@/lib/withdrawalGate'
 
 const DAILY_LIMIT = 300000
+
+function getDayKey(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}
 
 export default function DashboardPage() {
   const router = useRouter()
@@ -61,45 +69,63 @@ export default function DashboardPage() {
     balanceRef.current = balance
   }, [balance])
 
-  const applyServerSnapshot = useCallback((g: Record<string, unknown>) => {
-    const rawBalance = g.balance ?? g.user_available_balance
-    const rawMined = g.minedToday ?? g.mined_today
-    const rawCompleted = g.miningCompleted ?? g.mining_completed
+  const applyServerSnapshot = useCallback(
+    (g: Record<string, unknown>, isSyncUpdate = false) => {
+      const rawBalance = g.balance ?? g.user_available_balance
+      const rawMined = g.minedToday ?? g.mined_today
+      const rawCompleted = g.miningCompleted ?? g.mining_completed
 
-    const nextBalance =
-      rawBalance !== undefined && rawBalance !== null
-        ? Number(rawBalance)
-        : balanceRef.current
-    const nextMined =
-      rawMined !== undefined && rawMined !== null
-        ? Number(rawMined)
-        : minedAmountRef.current
-    const nextCompleted = Boolean(rawCompleted)
+      const serverBalance =
+        rawBalance !== undefined && rawBalance !== null
+          ? Number(rawBalance)
+          : balanceRef.current
+      const serverMined =
+        rawMined !== undefined && rawMined !== null
+          ? Number(rawMined)
+          : minedAmountRef.current
+      const nextCompleted = Boolean(rawCompleted)
 
-    const safeBalance = Number.isFinite(nextBalance) ? nextBalance : 0
-    const safeMined = Number.isFinite(nextMined) ? nextMined : 0
+      const safeBalance = isSyncUpdate
+        ? Math.max(
+            balanceRef.current,
+            Number.isFinite(serverBalance) ? serverBalance : 0
+          )
+        : Number.isFinite(serverBalance)
+          ? serverBalance
+          : 0
 
-    setBalance(safeBalance)
-    balanceRef.current = safeBalance
-    setMinedAmount(safeMined)
-    minedAmountRef.current = safeMined
-    setIsCompleted(nextCompleted)
-    setMustWithdraw(false)
+      const safeMined = isSyncUpdate
+        ? Math.max(
+            minedAmountRef.current,
+            Number.isFinite(serverMined) ? serverMined : 0
+          )
+        : Number.isFinite(serverMined)
+          ? serverMined
+          : 0
 
-    const nameFromServer =
-      (typeof g.fullName === 'string' && g.fullName) ||
-      (typeof g.full_name === 'string' && g.full_name)
-    if (nameFromServer) setFullName(nameFromServer)
+      setBalance(safeBalance)
+      balanceRef.current = safeBalance
+      setMinedAmount(safeMined)
+      minedAmountRef.current = safeMined
+      setIsCompleted(nextCompleted)
+      setMustWithdraw(false)
 
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('user_available_balance', String(safeBalance))
-      localStorage.setItem('minedToday', String(safeMined))
-      localStorage.setItem('miningCompleted', String(nextCompleted))
-      localStorage.setItem('withdrawalGateActive', 'false')
-      localStorage.setItem('lastLoginDay', getDayKey())
-      localStorage.setItem('lastMiningDate', new Date().toDateString())
-    }
-  }, [])
+      const nameFromServer =
+        (typeof g.fullName === 'string' && g.fullName) ||
+        (typeof g.full_name === 'string' && g.full_name)
+      if (nameFromServer) setFullName(nameFromServer)
+
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('user_available_balance', String(safeBalance))
+        localStorage.setItem('minedToday', String(safeMined))
+        localStorage.setItem('miningCompleted', String(nextCompleted))
+        localStorage.setItem('withdrawalGateActive', 'false')
+        localStorage.setItem('lastLoginDay', getDayKey())
+        localStorage.setItem('lastMiningDate', new Date().toDateString())
+      }
+    },
+    []
+  )
 
   const syncMiningChunk = useCallback(
     async (increment: number) => {
@@ -152,7 +178,7 @@ export default function DashboardPage() {
         }
 
         const data = await res.json()
-        applyServerSnapshot(data)
+        applyServerSnapshot(data, true)
       } catch {
         syncBufferRef.current += increment
       } finally {
@@ -165,11 +191,18 @@ export default function DashboardPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return
 
+    const todayLocal = new Date().toDateString()
+    const storedMiningDate = localStorage.getItem('lastMiningDate')
+    const isTodayLocal = storedMiningDate === todayLocal
+
     const storedBalance = parseFloat(
       localStorage.getItem('user_available_balance') || '0'
     )
-    const storedMined = parseFloat(localStorage.getItem('minedToday') || '0')
-    const storedCompleted = localStorage.getItem('miningCompleted') === 'true'
+    const storedMined = isTodayLocal
+      ? parseFloat(localStorage.getItem('minedToday') || '0')
+      : 0
+    const storedCompleted =
+      isTodayLocal && localStorage.getItem('miningCompleted') === 'true'
 
     if (Number.isFinite(storedBalance) && storedBalance > 0) {
       setBalance(storedBalance)
@@ -180,7 +213,7 @@ export default function DashboardPage() {
       setMinedAmount(storedMined)
       minedAmountRef.current = storedMined
     }
-    if (storedCompleted) setIsCompleted(true)
+    setIsCompleted(storedCompleted)
 
     const supabase = supabaseRef.current
     if (!supabase) return
@@ -235,7 +268,7 @@ export default function DashboardPage() {
           if (cancelled) return
 
           if (g) {
-            applyServerSnapshot(g)
+            applyServerSnapshot(g, false)
             if (syncBufferRef.current > 0) {
               const pending = syncBufferRef.current
               syncBufferRef.current = 0
@@ -255,7 +288,7 @@ export default function DashboardPage() {
             .single()
 
           if (!cancelled && profile) {
-            applyServerSnapshot(profile as Record<string, unknown>)
+            applyServerSnapshot(profile as Record<string, unknown>, false)
             return
           }
         }
