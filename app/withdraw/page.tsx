@@ -3,7 +3,15 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Eye, EyeOff, AlertCircle, CheckCircle2, Search, ChevronDown, Copy, Check, Home } from 'lucide-react'
-import { getDayKey } from '@/lib/withdrawalGate'
+
+function getDayKey(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}
 
 const NIGERIAN_BANKS = [
   "Access Bank", "Access Bank (Diamond)", "Citibank Nigeria", "Ecobank Nigeria", 
