@@ -19,7 +19,6 @@ import {
   Play,
   CheckCircle2,
 } from 'lucide-react'
-import { WithdrawalGateModal } from '@/components/WithdrawalGateModal'
 
 const DAILY_LIMIT = 300000
 const MINING_INCREMENT = 3000
@@ -402,13 +401,6 @@ export default function DashboardPage() {
           </button>
         </div>
       </nav>
-
-      <WithdrawalGateModal
-        open={false}
-        balance={`₦${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`}
-        withdrawHref="/withdraw"
-        payflexHref="/buy-payflex-code"
-      />
     </div>
   )
 }
